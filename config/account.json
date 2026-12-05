@@ -3,18 +3,18 @@
   "browserSessionMaxAgeSeconds": 86400,
   "environments": {
     "prod": {
-      "issuer": "",
-      "accountApi": "",
-      "syncApi": "",
-      "dashboard": "",
-      "clientId": ""
+      "issuer": "https://localhost.invalid",
+      "accountApi": "https://localhost.invalid/v1/account",
+      "syncApi": "https://localhost.invalid/v1/sync",
+      "dashboard": "https://localhost.invalid",
+      "clientId": "000000"
     },
     "dev": {
-      "issuer": "",
-      "accountApi": "",
-      "syncApi": "",
-      "dashboard": "",
-      "clientId": ""
+      "issuer": "https://localhost.invalid",
+      "accountApi": "https://localhost.invalid/v1/account",
+      "syncApi": "https://localhost.invalid/v1/sync",
+      "dashboard": "https://localhost.invalid",
+      "clientId": "000000"
     },
     "local": {
       "issuer": "http://localhost:8092",

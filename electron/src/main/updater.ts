@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { assertTrustedMainFrame } from './trusted-ipc';
 import type { UpdateErrorKind, UpdateReleaseInfo, UpdateState } from '../preload/index.d';
 import { isLiveWindow, sendToLiveWindow } from './window-safety';
-import { CURRENT_DISTRIBUTION } from './distribution';
+import { applicationUpdatesUnsupportedReason, CURRENT_DISTRIBUTION } from './distribution';
 import type { DistributionTarget } from '../../../config/distributions.mjs';
 import { GitHubAssetProvider, releaseAssets, type ReleaseAssets } from './github-asset-provider';
 import { cleanInstalledUpdateDownload } from './updater-cache';
@@ -1034,8 +1034,8 @@ export class DesktopUpdater {
     return this.unsupportedReason() === null;
   }
 
-  private unsupportedReason(): NonNullable<UpdateState['unsupportedReason']> | null {
-    return 'no-update-config';
+  private unsupportedReason() {
+    return applicationUpdatesUnsupportedReason(app.isPackaged, this.distribution);
   }
 
   private patch(value: Partial<UpdateState>): void {

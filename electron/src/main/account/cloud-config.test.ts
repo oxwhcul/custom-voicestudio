@@ -20,9 +20,9 @@ it('developer builds honour VOICESTUDIO_CLOUD_ENV and default to production', ()
 
 it('signs in with Zitadel on its own host, not the old Keycloak realm (vssaas ADR 0093)', () => {
   const prod = resolveCloudEnvironment({ packaged: true });
-  expect(prod.issuer).toBe('https://id.voicestudio.sh');
+  expect(prod.issuer).toBe('https://localhost.invalid');
   const dev = resolveCloudEnvironment({ packaged: false, requested: 'dev' });
-  expect(dev.issuer).toBe('https://dev-id.voicestudio.sh');
+  expect(dev.issuer).toBe('https://localhost.invalid');
   for (const requested of ['prod', 'dev', 'local'])
     expect(resolveCloudEnvironment({ packaged: false, requested }).issuer).not.toContain(
       '/realms/',
@@ -30,10 +30,10 @@ it('signs in with Zitadel on its own host, not the old Keycloak realm (vssaas AD
 });
 
 it('uses the Zitadel client ID of each environment', () => {
-  expect(resolveCloudEnvironment({ packaged: true }).clientId).toBe('398544795535933532');
-  expect(resolveCloudEnvironment({ packaged: false }).clientId).toBe('398544795535933532');
+  expect(resolveCloudEnvironment({ packaged: true }).clientId).toBe('000000');
+  expect(resolveCloudEnvironment({ packaged: false }).clientId).toBe('000000');
   expect(resolveCloudEnvironment({ packaged: false, requested: 'dev' }).clientId).toBe(
-    '396555644615786670',
+    '000000',
   );
   // Each local stack registers its own client.
   expect(resolveCloudEnvironment({ packaged: false, requested: 'local' }).clientId).toBe('');
@@ -54,27 +54,23 @@ it('ignores a client ID override in packaged builds', () => {
 
 it('lists exactly the origins the app may contact', () => {
   expect([...cloudOrigins(resolveCloudEnvironment({ packaged: true }))].sort()).toEqual([
-    'https://app.voicestudio.sh',
-    'https://appapi.voicestudio.sh',
-    'https://id.voicestudio.sh',
+    'https://localhost.invalid',
   ]);
   expect(
     [...cloudOrigins(resolveCloudEnvironment({ packaged: false, requested: 'dev' }))].sort(),
   ).toEqual([
-    'https://dev-app.voicestudio.sh',
-    'https://dev-appapi.voicestudio.sh',
-    'https://dev-id.voicestudio.sh',
+    'https://localhost.invalid',
   ]);
 });
 
 it('lands on the dashboard after sign-in and links to its profile and plan pages', () => {
   const dev = resolveCloudEnvironment({ packaged: false, requested: 'dev' });
-  expect(dev.signedInPage).toBe('https://dev-app.voicestudio.sh/desktop-signed-in');
+  expect(dev.signedInPage).toBe('https://localhost.invalid/desktop-signed-in');
   expect(dashboardLinks(resolveCloudEnvironment({ packaged: true }))).toEqual({
-    profile: 'https://app.voicestudio.sh/settings/profile',
-    deletion: 'https://app.voicestudio.sh/settings/deletion-review',
-    proDownload: 'https://app.voicestudio.sh/pro/download',
-    plan: 'https://app.voicestudio.sh/settings/plan',
+    profile: 'https://localhost.invalid/settings/profile',
+    deletion: 'https://localhost.invalid/settings/deletion-review',
+    proDownload: 'https://localhost.invalid/pro/download',
+    plan: 'https://localhost.invalid/settings/plan',
   });
 });
 

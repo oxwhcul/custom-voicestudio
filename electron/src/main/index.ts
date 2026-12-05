@@ -663,13 +663,13 @@ if (singleInstance && !app.requestSingleInstanceLock()) {
       );
       // 10 s after launch, then every 6 h; a failed check retries after 1 h,
       // doubling back to 6 h.
-      const stopUpdateChecks = scheduleUpdateChecks(() => {
+      const stopUpdateChecks = scheduleUpdateChecks(() => Promise.resolve());
+      if (false) scheduleUpdateChecks(() => {
         const check = updater.checkInBackground();
         observeMainProcessTask(check, mainErrors, 'Background update check');
         return check;
       });
-      checkForUpdates = () =>
-        observeMainProcessTask(updater.check(false), mainErrors, 'Terminal update check');
+      checkForUpdates = () => {};
       closeUpdates = () => {
         // A downloaded update installs as the app quits (electron-updater's
         // autoInstallOnAppQuit, on the "quit" event after this teardown).
