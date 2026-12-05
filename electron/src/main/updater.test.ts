@@ -633,7 +633,7 @@ describe('DesktopUpdater', () => {
     expect(fetcher).toHaveBeenCalledWith(
       '',
       expect.objectContaining({
-        headers: expect.objectContaining({ 'User-Agent': 'VoiceStudio' }),
+        headers: expect.objectContaining({ 'User-Agent': 'CustomVoiceStudio' }),
         signal: expect.any(AbortSignal),
       }),
     );
