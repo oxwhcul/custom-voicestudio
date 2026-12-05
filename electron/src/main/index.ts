@@ -663,7 +663,7 @@ if (singleInstance && !app.requestSingleInstanceLock()) {
       );
       // 10 s after launch, then every 6 h; a failed check retries after 1 h,
       // doubling back to 6 h.
-      const stopUpdateChecks = scheduleUpdateChecks(() => Promise.resolve());
+      const stopUpdateChecks = scheduleUpdateChecks(() => Promise.resolve(true));
       if (false) scheduleUpdateChecks(() => {
         const check = updater.checkInBackground();
         observeMainProcessTask(check, mainErrors, 'Background update check');
