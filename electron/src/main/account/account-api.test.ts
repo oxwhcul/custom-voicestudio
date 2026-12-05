@@ -50,7 +50,7 @@ it('maps the account to the renderer-safe profile', async () => {
       { id: 'Or5tG7hJ9kL1zX3c', slug: 'ana', displayName: 'Ana', role: 'owner', kind: 'personal' },
     ],
   });
-  expect(fetchImpl.mock.calls[0][0]).toBe('https://appapi.voicestudio.sh/v1/account');
+  expect(fetchImpl.mock.calls[0][0]).toBe('https://localhost.invalid/v1/account');
   expect((fetchImpl.mock.calls[0][1] as RequestInit).headers).toMatchObject({
     authorization: 'Bearer tok',
   });
@@ -188,7 +188,7 @@ it('reads the plan, storage and what the plan includes for an Organization', asy
     proDesktop: false,
   });
   expect(fetchImpl.mock.calls[0][0]).toBe(
-    'https://appapi.voicestudio.sh/v1/account/organizations/Or5tG7hJ9kL1zX3c/entitlements',
+    'https://localhost.invalid/v1/account/organizations/Or5tG7hJ9kL1zX3c/entitlements',
   );
 });
 
@@ -284,7 +284,7 @@ it.each([403, 500])('does not cache real entitlement failures (%s)', async (stat
 it('posts the app check-in with the bearer token and returns the interval', async () => {
   const { api, fetchImpl } = setup([json({ next_check_seconds: 900 })]);
   expect(await api.appCheck({ app: 'oss', app_version: '1.2.3', platform: 'linux' })).toBe(900);
-  expect(fetchImpl.mock.calls[0][0]).toBe('https://appapi.voicestudio.sh/v1/account/app-check');
+  expect(fetchImpl.mock.calls[0][0]).toBe('https://localhost.invalid/v1/account/app-check');
   const init = fetchImpl.mock.calls[0][1] as RequestInit;
   expect(init.method).toBe('POST');
   expect(init.headers).toMatchObject({

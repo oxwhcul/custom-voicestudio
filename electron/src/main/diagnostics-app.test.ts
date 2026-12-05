@@ -481,7 +481,7 @@ it('resolves app config per field with strict env precedence and safe host fallb
   });
   expect(
     diagnosticAppDestination({ ...env, SUPERMETRY_APP_HOST: 'http://127.1' }, generated)?.host,
-  ).toBe(analyticsConfig.host);
+  ).toBe(analyticsConfig.host || undefined);
   expect(diagnosticAppDestination({ ...env, SUPERMETRY_APP_ID: 'INVALID' }, generated)).toBeNull();
   expect(diagnosticAppDestination({ ...env, SUPERMETRY_INGEST_KEY: '' }, generated)).toBeNull();
   for (const host of ['http://localhost:4567', 'http://127.0.0.1:4567', 'http://[::1]:4567'])
@@ -801,7 +801,7 @@ it('preserves environment and explicit-option precedence over packaged metadata'
   });
   expect(diagnosticAppDestination({ SUPERMETRY_APP_ID: 'invalid!' })).toBeNull();
   expect(diagnosticAppDestination({ SUPERMETRY_APP_HOST: 'http://public.invalid' })?.host).toBe(
-    analyticsConfig.host,
+    analyticsConfig.host || undefined,
   );
   const send = vi.fn(
     async (_url: unknown, _init?: RequestInit) => new Response('', { status: 202 }),

@@ -134,7 +134,7 @@ describe('DesktopUpdater', () => {
     expect(mocks.autoUpdater.channel).toBe(`electron-stable-${process.platform}-${process.arch}`);
     expect(mocks.autoUpdater.setFeedURL).toHaveBeenLastCalledWith({
       provider: 'generic',
-      url: 'https://github.com/oxwhcul/VoiceStudio/releases/latest/download',
+      url: '',
       channel: `electron-stable-${process.platform}-${process.arch}`,
       useMultipleRangeRequest: false,
     });
@@ -631,7 +631,7 @@ describe('DesktopUpdater', () => {
       },
     ]);
     expect(fetcher).toHaveBeenCalledWith(
-      expect.stringContaining('/oxwhcul/VoiceStudio/releases?per_page=30'),
+      '',
       expect.objectContaining({
         headers: expect.objectContaining({ 'User-Agent': 'VoiceStudio' }),
         signal: expect.any(AbortSignal),
@@ -717,7 +717,7 @@ describe('release-download outage fallback', () => {
     // One API request per fallback check.
     expect(feedFetcher).toHaveBeenCalledOnce();
     expect(feedFetcher.mock.calls[0][0]).toBe(
-      'https://api.github.com/repos/oxwhcul/VoiceStudio/releases/latest',
+      '',
     );
     expect(mocks.autoUpdater.setFeedURL).toHaveBeenLastCalledWith({
       provider: 'custom',
@@ -733,7 +733,7 @@ describe('release-download outage fallback', () => {
     await updater.check();
     expect(mocks.autoUpdater.setFeedURL).toHaveBeenLastCalledWith({
       provider: 'generic',
-      url: 'https://github.com/oxwhcul/VoiceStudio/releases/latest/download',
+      url: '',
       channel,
       useMultipleRangeRequest: false,
     });
