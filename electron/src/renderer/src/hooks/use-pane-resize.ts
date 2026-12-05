@@ -1,0 +1,110 @@
+import { useLayoutEffect, useRef, useState } from 'react';
+import type { HTMLAttributes } from 'react';
+
+export function usePaneResize({
+  storageKey,
+  side,
+  minimum = 280,
+  initial = 360,
+  initialFraction,
+  maximum = Infinity,
+  reserve = 320,
+  enabled = true,
+}: {
+  storageKey: string;
+  side: 'left' | 'right';
+  minimum?: number;
+  initial?: number;
+  initialFraction?: number;
+  maximum?: number;
+  reserve?: number;
+  enabled?: boolean;
+}) {
+  const host = useRef<HTMLElement>(null);
+  const drag = useRef<{ x: number; width: number } | null>(null);
+  const [available, setAvailable] = useState(initial + reserve);
+  const limit = Math.max(minimum, Math.min(maximum, available - reserve));
+  const defaultWidth = initialFraction ? Math.round(available * initialFraction) : initial;
+  const [preferred, setPreferred] = useState<number | undefined>(() => {
+    try {
+      const width = Number(localStorage.getItem(storageKey));
+      return Number.isFinite(width) && width >= minimum ? width : undefined;
+    } catch {
+      return undefined;
+    }
+  });
+  const width = Math.max(minimum, Math.min(preferred ?? defaultWidth, limit));
+  useLayoutEffect(() => {
+    let parent = host.current?.parentElement ?? null;
+    while (
+      parent &&
+      (parent.clientWidth === 0 || window.getComputedStyle(parent).display === 'contents')
+    )
+      parent = parent.parentElement;
+    if (!enabled || !parent) return;
+    const measure = () => setAvailable(parent.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(parent);
+    return () => observer.disconnect();
+  }, [enabled, maximum, minimum, reserve]);
+  const resize = (value: number) => {
+    const next = Math.max(minimum, Math.min(value, limit));
+    setPreferred(next);
+    try {
+      localStorage.setItem(storageKey, String(next));
+    } catch {
+      /* Session layout remains usable. */
+    }
+  };
+  const reset = () => {
+    setPreferred(undefined);
+    try {
+      localStorage.removeItem(storageKey);
+    } catch {
+      /* Session layout remains usable. */
+    }
+  };
+  const separatorProps: HTMLAttributes<HTMLDivElement> = {
+    role: 'separator',
+    tabIndex: 0,
+    'aria-orientation': 'vertical',
+    'aria-valuemin': minimum,
+    'aria-valuemax': limit,
+    'aria-valuenow': width,
+    'aria-keyshortcuts': 'Home',
+    onPointerDown: (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      drag.current = { x: event.clientX, width };
+      event.currentTarget.setPointerCapture(event.pointerId);
+    },
+    onPointerMove: (event) => {
+      if (drag.current)
+        resize(drag.current.width + (event.clientX - drag.current.x) * (side === 'left' ? 1 : -1));
+    },
+    onPointerUp: (event) => {
+      drag.current = null;
+      if (event.currentTarget.hasPointerCapture(event.pointerId))
+        event.currentTarget.releasePointerCapture(event.pointerId);
+    },
+    onPointerCancel: () => {
+      drag.current = null;
+    },
+    onLostPointerCapture: () => {
+      drag.current = null;
+    },
+    onDoubleClick: reset,
+    onKeyDown: (event) => {
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        resize(width + (event.key === 'ArrowRight' ? 20 : -20) * (side === 'left' ? 1 : -1));
+      }
+      if (event.key === 'Home') {
+        event.preventDefault();
+        reset();
+      }
+    },
+  };
+  return { host, width, separatorProps };
+}

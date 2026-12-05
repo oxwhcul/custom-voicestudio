@@ -1,0 +1,718 @@
+# The Linux side of ci.yml. A step with `shell: wslbash {0}` runs inside WSL, in a
+# clone on the Linux file system; see .github/scripts/wsl/.
+name: Linux checks
+description: The Linux checks, in Ubuntu 22.04 under WSL 2 on a Windows runner.
+inputs:
+  runtime:
+    description: Selects runtime
+    required: false
+  electron:
+    description: Selects electron
+    required: false
+  code:
+    description: Selects code
+    required: false
+  mobile:
+    description: Selects mobile
+    required: false
+  install:
+    description: Selects install
+    required: false
+  cosyvoice:
+    description: Selects cosyvoice
+    required: false
+  rocm:
+    description: Selects rocm
+    required: false
+  token:
+    description: GitHub token for API reads
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Start Ubuntu 22.04 under WSL
+      id: wsl
+      if: ${{ !cancelled() }}
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        Set-Content "$env:USERPROFILE\.wslconfig" "[wsl2]`nmemory=12GB`nswap=8GB`nswapFile=D:\\wsl\\swap.vhdx`nlocalhostForwarding=false`n[experimental]`nautoMemoryReclaim=gradual"
+        New-Item -ItemType Directory -Force D:\wsl | Out-Null
+        wsl --install Ubuntu-22.04 --location D:\wsl\ubuntu --no-launch --web-download
+        wsl -d Ubuntu-22.04 -u root -e bash -c "set -o pipefail; tr -d '\r' < .github/scripts/wsl/setup.sh | bash"
+        # Restart so that /etc/wsl.conf applies.
+        wsl --shutdown
+        wsl -d Ubuntu-22.04 -u runner -e bash -c "set -o pipefail; tr -d '\r' < .github/scripts/wsl/toolchain.sh | bash"
+        New-Item -ItemType Directory -Force C:\wsl-shell | Out-Null
+        Set-Content C:\wsl-shell\wslbash.cmd '@wsl.exe -d Ubuntu-22.04 -u runner -e /usr/local/bin/gha-step "%~1"'
+        Add-Content $env:GITHUB_PATH C:\wsl-shell
+    - name: gitleaks
+      if: ${{ !cancelled() && steps.wsl.outcome == 'success' }}
+      shell: wslbash {0}
+      env:
+        BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+      run: |
+        # Pushes and pull requests scan their own commits; anything else, all history.
+        if [[ "$BASE" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+          gitleaks git --redact --verbose --log-opts="$BASE..HEAD" .
+        else
+          gitleaks git --redact --verbose .
+        fi
+    - name: Run bandit
+      id: sec_bandit
+      if: ${{ !cancelled() && inputs.code != 'false' && inputs.runtime != 'false' && steps.wsl.outcome == 'success' }}
+      continue-on-error: true
+      run: |
+        # Pinned deliberately: `pipx run` resolves the analyser from PyPI at run
+        # time, so an unpinned spec lets a newer (or compromised) bandit release
+        # change the findings silently, or execute in a job that holds
+        # security-events: write. Bump the pin in a reviewed PR.
+        rc=0
+        pipx run --spec 'bandit[sarif]==1.9.4' bandit -r backend/ -ll -ii -f sarif -o bandit.sarif || rc=$?
+        # Findings exit non-zero; the upload step still needs the report.
+        cp bandit.sarif "$HOST_WORKSPACE/"
+        exit "$rc"
+      shell: wslbash {0}
+    - name: Upload bandit SARIF
+      if: ${{ always() && steps.sec_bandit.outcome != 'skipped' }}
+      uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      with:
+        sarif_file: bandit.sarif
+        category: bandit
+      continue-on-error: true
+    - name: pip-audit (Python)
+      if: ${{ !cancelled() && inputs.code != 'false' && inputs.runtime != 'false' && steps.wsl.outcome == 'success' }}
+      continue-on-error: true
+      run: |
+        bash scripts/uv-sync-retry.sh
+        uv run --with pip-audit pip-audit
+      shell: wslbash {0}
+    - name: bun audit (Electron)
+      if: ${{ !cancelled() && inputs.code != 'false' && inputs.runtime != 'false' && steps.wsl.outcome == 'success' }}
+      continue-on-error: true
+      run: |
+        bun install --frozen-lockfile
+        bun audit
+      shell: wslbash {0}
+    - name: Install Python deps (Linux)
+      id: linux_py_deps
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && steps.wsl.outcome == 'success' }}
+      env:
+        UV_HTTP_TIMEOUT: '120'
+        UV_HTTP_RETRIES: '5'
+      run: bash scripts/uv-sync-retry.sh --all-extras
+      shell: wslbash {0}
+    - name: Install Electron deps (Linux)
+      id: linux_bun_install
+      if: ${{ !cancelled() && github.event_name != 'schedule' && steps.wsl.outcome == 'success' }}
+      env:
+        UV_HTTP_TIMEOUT: '120'
+        UV_HTTP_RETRIES: '5'
+      run: bun install --frozen-lockfile
+      shell: wslbash {0}
+    - name: Run pytest (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && steps.wsl.outcome == 'success' }}
+      env:
+        UV_HTTP_TIMEOUT: '120'
+        UV_HTTP_RETRIES: '5'
+        HF_HUB_OFFLINE: '1'
+      run: uv run --no-sync pytest tests/ -q --tb=short -n 6
+      shell: wslbash {0}
+    - name: Run pytest (backend/tests, isolated) (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && steps.linux_py_deps.outcome == 'success' && steps.wsl.outcome == 'success' }}
+      env:
+        UV_HTTP_TIMEOUT: '120'
+        UV_HTTP_RETRIES: '5'
+        HF_HUB_OFFLINE: '1'
+      run: uv run --no-sync pytest backend/tests/ -q --tb=short
+      shell: wslbash {0}
+    - name: Mobile theme tokens match Electron (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && steps.linux_bun_install.outcome == 'success' && steps.wsl.outcome == 'success' }}
+      env:
+        UV_HTTP_TIMEOUT: '120'
+        UV_HTTP_RETRIES: '5'
+      run: bun --no-install scripts/export-mobile-tokens.ts --check
+      shell: wslbash {0}
+    - name: Mobile maintainer cards match Electron (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && steps.linux_bun_install.outcome == 'success' && steps.wsl.outcome == 'success' }}
+      env:
+        UV_HTTP_TIMEOUT: '120'
+        UV_HTTP_RETRIES: '5'
+      run: bun --no-install scripts/export-mobile-contributors.ts --check
+      shell: wslbash {0}
+    - name: Frontend unit tests (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && steps.linux_bun_install.outcome == 'success' && inputs.electron != 'false' && steps.wsl.outcome == 'success' }}
+      run: |
+        node --test electron/tests/node-version.test.mjs
+        bun run test:frontend
+      shell: wslbash {0}
+    - name: Electron typecheck, tests and production contract (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && steps.linux_bun_install.outcome == 'success' && inputs.electron != 'false' && steps.wsl.outcome == 'success' }}
+      run: bun run check:electron
+      shell: wslbash {0}
+    - name: Snap artifact repair regression (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && steps.linux_bun_install.outcome == 'success' && inputs.electron != 'false' && steps.wsl.outcome == 'success' }}
+      run: node --test electron/tests/snap-artifact-verification.test.mjs electron/tests/snap-launcher.test.mjs electron/tests/snap-store-packaging.test.mjs electron/tests/omnivoice-tts-bundle.test.mjs electron/tests/cli-bundle.test.mjs electron/tests/deb-scripts.test.mjs
+      shell: wslbash {0}
+    - name: Shell installers and Worker routing (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && steps.wsl.outcome == 'success' }}
+      working-directory: electron
+      run: |
+        sh -n ../scripts/install.sh && bash -n ../scripts/uninstall.sh
+        node --test tests/shell-installer.test.mjs tests/installer-worker.test.mjs
+      shell: wslbash {0}
+    - name: PowerShell scripts parse
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' }}
+      shell: pwsh
+      run: |
+        $failed = $false
+        foreach ($file in git ls-files '*.ps1') {
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file), [ref]$null, [ref]$errors) | Out-Null
+          foreach ($e in $errors) { Write-Host "::error file=$file,line=$($e.Extent.StartLineNumber)::$($e.Message)"; $failed = $true }
+        }
+        if ($failed) { exit 1 }
+    - name: PowerShell installer flows
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' }}
+      shell: pwsh
+      run: ./electron/tests/powershell-installer.ps1
+    - name: Ensure FFmpeg is available for audio fixtures (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.electron != 'false' && steps.wsl.outcome == 'success' }}
+      run: ffmpeg -version >/dev/null 2>&1 || bash .github/scripts/apt-retry.sh install ffmpeg
+      shell: wslbash {0}
+    - name: Install Playwright chromium (Linux)
+      id: linux_browser_browser
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.electron != 'false' && steps.wsl.outcome == 'success' }}
+      run: |
+        bash .github/scripts/apt-retry.sh retry bunx playwright install-deps chromium
+        bash .github/scripts/apt-retry.sh retry bunx playwright install chromium
+      shell: wslbash {0}
+    - name: Electron renderer workflow smokes (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.electron != 'false' && steps.wsl.outcome == 'success' }}
+      shell: wslbash {0}
+      run: |
+        set -euo pipefail
+        export OMNIVOICE_PORT=3999
+        export VOICESTUDIO_UI_URL=http://localhost:3912
+        export PLAYWRIGHT_CHANNEL=chromium
+        # Smokes run with the Hugging Face hub offline, caching into a throwaway directory
+        # so neither the network nor the runner's real model cache is ever involved.
+        smoke_hub_cache=$(mktemp -d)
+        export HF_HUB_CACHE="$smoke_hub_cache" HF_HUB_OFFLINE=1
+        bun run --cwd electron smoke:server > /tmp/voicestudio-electron-smoke.log 2>&1 &
+        server_pid=$!
+        trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+        for _ in {1..60}; do
+          if curl --fail --silent --show-error "$VOICESTUDIO_UI_URL" >/dev/null; then
+            break
+          fi
+          sleep 0.25
+        done
+        curl --fail --silent --show-error "$VOICESTUDIO_UI_URL" >/dev/null || {
+          cat /tmp/voicestudio-electron-smoke.log
+          exit 1
+        }
+        # Every smoke must be classified (run here, or needs a backend/native app).
+        node --test electron/tests/smoke-inventory.test.mjs electron/tests/ui-crawler.test.mjs
+        # Runs every offline renderer smoke; it serves /api from a fake backend on $OMNIVOICE_PORT.
+        node electron/tests/run-renderer-smokes.mjs
+    - name: Crawl every button (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.electron != 'false' && steps.linux_browser_browser.outcome == 'success' && steps.wsl.outcome == 'success' }}
+      env:
+        OMNIVOICE_PORT: '3999'
+        VOICESTUDIO_UI_URL: http://localhost:3912
+      shell: wslbash {0}
+      run: |
+        set -euo pipefail
+        bun run --cwd electron smoke:server > /tmp/voicestudio-crawler-server.log 2>&1 &
+        server_pid=$!
+        trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+        for _ in {1..60}; do
+          curl --fail --silent "$VOICESTUDIO_UI_URL" >/dev/null && break
+          sleep 0.25
+        done
+        curl --fail --silent --show-error "$VOICESTUDIO_UI_URL" >/dev/null || {
+          cat /tmp/voicestudio-crawler-server.log
+          exit 1
+        }
+        # One route set at a time; each already runs every fault mode concurrently.
+        status=0
+        for shard in 1 2 3; do
+          VOICESTUDIO_CRAWL_SHARD="$shard/3" \
+            node electron/tests/ui-crawler.mjs || status=1
+        done
+        exit "$status"
+    - name: Linux native dependencies (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.electron != 'false' && steps.wsl.outcome == 'success' }}
+      env:
+        UV_HTTP_TIMEOUT: '120'
+        UV_HTTP_RETRIES: '5'
+      run: |
+        bash .github/scripts/apt-retry.sh install libasound2-dev libxdo-dev libxtst-dev libx11-dev libxkbcommon-dev libwayland-dev libssl-dev pkg-config xvfb
+      shell: wslbash {0}
+    - name: Bundle pinned uv for the host architecture (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.electron != 'false' && steps.wsl.outcome == 'success' }}
+      env:
+        UV_HTTP_TIMEOUT: '120'
+        UV_HTTP_RETRIES: '5'
+        VOICESTUDIO_RUST_TARGET: x86_64-unknown-linux-gnu
+        VOICESTUDIO_UPDATE_CHANNEL: electron-stable-linux-x64
+        CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        CSC_FOR_PULL_REQUEST: 'true'
+      run: node electron/scripts/stage-bundled-uv.mjs
+      shell: wslbash {0}
+    - name: Build Electron and the web UI (Linux)
+      id: linux_desktop_build
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && steps.linux_bun_install.outcome == 'success' && inputs.electron != 'false' && steps.wsl.outcome == 'success' }}
+      env:
+        UV_HTTP_TIMEOUT: '120'
+        UV_HTTP_RETRIES: '5'
+        VOICESTUDIO_RUST_TARGET: x86_64-unknown-linux-gnu
+        VOICESTUDIO_UPDATE_CHANNEL: electron-stable-linux-x64
+        CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        CSC_FOR_PULL_REQUEST: 'true'
+      shell: wslbash {0}
+      run: |
+        bun run --cwd electron build
+        bun run --cwd electron build:web
+    - name: Renderer bundle budget (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && steps.linux_desktop_build.outcome == 'success' && inputs.electron != 'false' && steps.wsl.outcome == 'success' }}
+      env:
+        UV_HTTP_TIMEOUT: '120'
+        UV_HTTP_RETRIES: '5'
+      continue-on-error: true
+      run: node scripts/bench/bundle.mjs --check
+      shell: wslbash {0}
+    - name: Download Electron binary (Linux)
+      id: linux_desktop_electron-binary
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && steps.linux_desktop_build.outcome == 'success' && inputs.electron != 'false' && steps.wsl.outcome == 'success' }}
+      env:
+        UV_HTTP_TIMEOUT: '120'
+        UV_HTTP_RETRIES: '5'
+      run: node electron/node_modules/electron/install.js
+      shell: wslbash {0}
+    - name: Allow Electron sandbox (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.electron != 'false' && steps.wsl.outcome == 'success' }}
+      env:
+        UV_HTTP_TIMEOUT: '120'
+        UV_HTTP_RETRIES: '5'
+      run: sudo sysctl -e -w kernel.apparmor_restrict_unprivileged_userns=0
+      shell: wslbash {0}
+    - name: Desktop UI tests (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && steps.linux_desktop_electron-binary.outcome == 'success' && inputs.electron != 'false' && steps.wsl.outcome == 'success' }}
+      env:
+        UV_HTTP_TIMEOUT: '120'
+        UV_HTTP_RETRIES: '5'
+      shell: wslbash {0}
+      run: |
+        # The output is kept in the failure artifact: a crashed run's log is otherwise
+        # unavailable until the whole workflow finishes.
+        mkdir -p electron/test-results
+        if [ "$RUNNER_OS" = "Linux" ]; then
+          xvfb-run -a bun run --cwd electron test:desktop-ui 2>&1 | tee electron/test-results/desktop-ui.log
+        else
+          bun run --cwd electron test:desktop-ui 2>&1 | tee electron/test-results/desktop-ui.log
+        fi
+    - name: Collect desktop UI results
+      if: ${{ failure() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.electron != 'false' && steps.wsl.outcome == 'success' }}
+      shell: wslbash {0}
+      run: |
+        mkdir -p "$HOST_WORKSPACE/wsl-out"
+        cd "$GITHUB_WORKSPACE"
+        find . -path "./electron/test-results" -type d -prune -exec cp -r --parents -t "$HOST_WORKSPACE/wsl-out" {} +
+    - name: Upload failure artifacts (Linux)
+      if: ${{ failure() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.electron != 'false' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: desktop-ui-Linux
+        path: wsl-out/electron/test-results/
+        if-no-files-found: ignore
+      env:
+        UV_HTTP_TIMEOUT: '120'
+        UV_HTTP_RETRIES: '5'
+    - name: Verify relocation without build-time libraries (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && steps.linux_bun_install.outcome == 'success' && inputs.electron != 'false' && steps.wsl.outcome == 'success' }}
+      env:
+        UV_HTTP_TIMEOUT: '120'
+        UV_HTTP_RETRIES: '5'
+      run: node --test electron/tests/native-linux-libraries.test.mjs
+      shell: wslbash {0}
+    - name: Build and validate real Linux native package (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && steps.linux_bun_install.outcome == 'success' && inputs.electron != 'false' && steps.wsl.outcome == 'success' }}
+      env:
+        UV_HTTP_TIMEOUT: '120'
+        UV_HTTP_RETRIES: '5'
+      shell: wslbash {0}
+      run: |
+        cargo build --locked --release --manifest-path native/desktop-bridge/Cargo.toml
+        node electron/tests/native-linux-package.mjs
+    - name: Package the unpacked app (Linux)
+      id: linux_desktop_package
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && steps.linux_desktop_build.outcome == 'success' && inputs.electron != 'false' && steps.wsl.outcome == 'success' }}
+      env:
+        UV_HTTP_TIMEOUT: '120'
+        UV_HTTP_RETRIES: '5'
+        VOICESTUDIO_RUST_TARGET: x86_64-unknown-linux-gnu
+        VOICESTUDIO_UPDATE_CHANNEL: electron-stable-linux-x64
+        CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        CSC_FOR_PULL_REQUEST: 'true'
+      shell: wslbash {0}
+      working-directory: electron
+      run: |
+        bun x electron-builder --config electron-builder.config.mjs --linux --x64 --dir --publish never
+        node tests/packaging-contract.mjs --artifact
+    - name: Bundled native code must run on the Snap base (glibc <= 2.35) (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && steps.linux_desktop_package.outcome == 'success' && inputs.electron != 'false' && steps.wsl.outcome == 'success' }}
+      env:
+        UV_HTTP_TIMEOUT: '120'
+        UV_HTTP_RETRIES: '5'
+      shell: wslbash {0}
+      run: python3 scripts/check_glibc_floor.py electron/release/linux-unpacked/resources/native
+    - name: Packaged startup smoke test (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && steps.linux_desktop_package.outcome == 'success' && inputs.electron != 'false' && steps.wsl.outcome == 'success' }}
+      env:
+        UV_HTTP_TIMEOUT: '120'
+        UV_HTTP_RETRIES: '5'
+        VOICESTUDIO_RUST_TARGET: x86_64-unknown-linux-gnu
+        VOICESTUDIO_UPDATE_CHANNEL: electron-stable-linux-x64
+        CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        CSC_FOR_PULL_REQUEST: 'true'
+      shell: wslbash {0}
+      working-directory: electron
+      run: |
+        if [ "$RUNNER_OS" = Linux ]; then
+          VOICESTUDIO_PACKAGED_EXE=electron/release/linux-unpacked/voicestudio xvfb-run -a node tests/packaged-smoke.mjs --setup
+        else
+          node tests/packaged-smoke.mjs --setup
+        fi
+    - name: Standalone CLI bundle (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && steps.linux_desktop_package.outcome == 'success' && inputs.electron != 'false' && steps.wsl.outcome == 'success' }}
+      env:
+        UV_HTTP_TIMEOUT: '120'
+        UV_HTTP_RETRIES: '5'
+        VOICESTUDIO_RUST_TARGET: x86_64-unknown-linux-gnu
+        VOICESTUDIO_UPDATE_CHANNEL: electron-stable-linux-x64
+        CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        CSC_FOR_PULL_REQUEST: 'true'
+      shell: wslbash {0}
+      run: node electron/tests/cli-bundle-smoke.mjs
+    - name: Install Python deps (including PocketTTS) (Linux)
+      id: linux_desktop_pydeps
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && steps.wsl.outcome == 'success' }}
+      env:
+        UV_HTTP_TIMEOUT: '120'
+        UV_HTTP_RETRIES: '5'
+      run: bash scripts/uv-sync-retry.sh --extra pockettts
+      shell: wslbash {0}
+    - name: Run smoke tests (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && steps.linux_desktop_pydeps.outcome == 'success' && steps.wsl.outcome == 'success' }}
+      env:
+        UV_HTTP_TIMEOUT: '120'
+        UV_HTTP_RETRIES: '5'
+        HF_HUB_OFFLINE: '1'
+        HF_HUB_CACHE: /tmp/pockettts-empty-hf-cache
+      run: uv run --no-sync pytest tests/smoke/ tests/test_hf_token_cache_paths.py tests/test_win_accept_guard.py tests/test_ios_testflight.py -q --tb=short
+      shell: wslbash {0}
+    - name: Run terminal command tests (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && steps.linux_desktop_pydeps.outcome == 'success' && steps.wsl.outcome == 'success' }}
+      env:
+        UV_HTTP_TIMEOUT: '120'
+        UV_HTTP_RETRIES: '5'
+        HF_HUB_OFFLINE: '1'
+      run: uv run --no-sync pytest tests/cli/ tests/test_runtime_owner.py tests/test_backend_activity.py -q --tb=short
+      shell: wslbash {0}
+    - name: Run terminal command tests on the newest supported Python (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && steps.linux_desktop_pydeps.outcome == 'success' && steps.wsl.outcome == 'success' }}
+      env:
+        UV_HTTP_TIMEOUT: '120'
+        UV_HTTP_RETRIES: '5'
+      run: uvx --python 3.13 --with pytest pytest tests/cli -q --tb=short -p no:cacheprovider --rootdir tests/cli --confcutdir tests/cli
+      shell: wslbash {0}
+    - name: Media-tool installation and lock recovery (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && steps.linux_desktop_pydeps.outcome == 'success' && steps.wsl.outcome == 'success' }}
+      env:
+        UV_HTTP_TIMEOUT: '120'
+        UV_HTTP_RETRIES: '5'
+        HF_HUB_OFFLINE: '1'
+        HF_HUB_CACHE: /tmp/media-tools-empty-hf-cache
+      run: uv run --no-sync pytest tests/test_media_tools.py -q --tb=short
+      shell: wslbash {0}
+    - name: Build and import Python 3.10 dependencies (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.cosyvoice == 'true' && steps.wsl.outcome == 'success' }}
+      shell: wslbash {0}
+      run: |
+        uv venv --python 3.10 .cosyvoice-probe
+        probe_python=.cosyvoice-probe/bin/python
+        if [[ "$RUNNER_OS" == Windows ]]; then probe_python=.cosyvoice-probe/Scripts/python.exe; fi
+        uv pip install --python "$probe_python" \
+          'pyworld @ git+https://github.com/JeremyCCHsu/Python-Wrapper-for-World-Vocoder.git@f31ad88d543fdaebbda2d0c9a5e4d4f991ae0b6c' \
+          numpy==1.26.4 setuptools==84.0.0 \
+          gdown==6.4.0 wget==3.2 pyarrow==25.0.1
+        "$probe_python" scripts/smoke-cosyvoice-dependencies.py
+    - name: Android SDK
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.mobile == 'true' && steps.wsl.outcome == 'success' }}
+      run: |
+        bash "$GITHUB_WORKSPACE/.github/scripts/wsl/android-sdk.sh"
+      shell: wslbash {0}
+    - name: SDK location (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.mobile == 'true' && steps.wsl.outcome == 'success' }}
+      working-directory: mobile/android
+      run: printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties
+      shell: wslbash {0}
+    - name: NDK and CMake (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.mobile == 'true' && steps.wsl.outcome == 'success' }}
+      working-directory: mobile/android
+      run: bash "$GITHUB_WORKSPACE/mobile/android/install-sdk-packages.sh"
+      shell: wslbash {0}
+    - name: Robolectric SDK cache key (Linux)
+      id: linux_android_robolectric
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.mobile == 'true' && steps.wsl.outcome == 'success' }}
+      working-directory: mobile/android
+      run: echo "key=robolectric-sdk-$(grep 'android-all-instrumented' gradle/libs.versions.toml | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      shell: wslbash {0}
+    - name: Resolve dependencies (retry on rate limits) (Linux)
+      id: linux_android_resolve
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.mobile == 'true' && steps.wsl.outcome == 'success' }}
+      working-directory: mobile/android
+      run: bash scripts/resolve-dependencies.sh :app:prepareRobolectricSdk
+      shell: wslbash {0}
+    - name: Build, unit tests, lint (Linux)
+      id: linux_android_build
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.mobile == 'true' && steps.wsl.outcome == 'success' }}
+      working-directory: mobile/android
+      run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest testDebugUnitTest lint
+      shell: wslbash {0}
+    - name: Beta version configures (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.mobile == 'true' && steps.linux_android_build.outcome == 'success' && steps.wsl.outcome == 'success' }}
+      working-directory: mobile/android
+      run: |
+        node -e 'const f="../../package.json",p=require(f);p.version=p.version.replace(/-.*/,"")+"-beta.1";require("fs").writeFileSync(f,JSON.stringify(p,null,2)+"\n")'
+        ./gradlew --no-daemon -q :app:printAppVersion | tee "$RUNNER_TEMP/version.txt"
+        grep -qE '^versionName=[0-9]+\.[0-9]+\.[0-9]+-beta\.1 versionCode=[0-9]+$' "$RUNNER_TEMP/version.txt"
+        git checkout -- ../../package.json
+      shell: wslbash {0}
+    - name: Collect Android reports
+      if: ${{ failure() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.mobile == 'true' && steps.wsl.outcome == 'success' }}
+      shell: wslbash {0}
+      run: |
+        mkdir -p "$HOST_WORKSPACE/wsl-out"
+        cd "$GITHUB_WORKSPACE"
+        find . -path "./mobile/android/*build/reports" -type d -prune -exec cp -r --parents -t "$HOST_WORKSPACE/wsl-out" {} +
+    - name: Upload reports on failure (Linux)
+      id: linux_android_android_reports_upload
+      if: ${{ failure() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.mobile == 'true' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: android-reports
+        path: wsl-out/mobile/android/**/build/reports/
+        retention-days: '7'
+      continue-on-error: true
+    - name: Wait before retrying android-reports upload (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.mobile == 'true' && steps.linux_android_android_reports_upload.outcome == 'failure' && steps.wsl.outcome == 'success' }}
+      working-directory: mobile/android
+      run: sleep 10
+      shell: wslbash {0}
+    - name: Retry android-reports upload (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.mobile == 'true' && steps.linux_android_android_reports_upload.outcome == 'failure' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: android-reports
+        path: wsl-out/mobile/android/**/build/reports/
+        retention-days: '7'
+    - name: Enable KVM (Linux)
+      id: linux_android_kvm
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.mobile == 'true' && steps.linux_android_resolve.outcome == 'success' && steps.wsl.outcome == 'success' }}
+      working-directory: mobile/android
+      run: |
+        test -r /dev/kvm && test -w /dev/kvm
+      shell: wslbash {0}
+    - name: Real TTS -> ASR on an x86_64 emulator (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.mobile == 'true' && steps.linux_android_kvm.outcome == 'success' && steps.wsl.outcome == 'success' }}
+      working-directory: mobile/android
+      run: |
+        bash "$GITHUB_WORKSPACE/.github/scripts/wsl/emulator.sh" "" bash -c './gradlew --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.voicestudio.mobile.LocalInferenceTest#smallestModelsProduceSpeechAndRecognizeItOffline,com.voicestudio.mobile.LocalInferenceTest#speechPresetAndReferenceModelsProduceAudioOffline -Pandroid.testInstrumentationRunnerArguments.speechInferenceSmoke=true -Pandroid.testInstrumentationRunnerArguments.localInferenceSmoke=true -Pandroid.testInstrumentationRunnerArguments.downloadSmokeModels=true -Pandroid.testInstrumentationRunnerArguments.acceptModelLicencesForSmoke=true'
+      shell: wslbash {0}
+    - name: Screenshot tour on a 16:9 emulator (Linux)
+      id: linux_android_tour
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.mobile == 'true' && steps.linux_android_kvm.outcome == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.wsl.outcome == 'success' }}
+      working-directory: mobile/android
+      run: |
+        bash "$GITHUB_WORKSPACE/.github/scripts/wsl/emulator.sh" "Nexus 5X" bash -c './gradlew --no-daemon connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true -Pandroid.testInstrumentationRunnerArguments.class=com.voicestudio.mobile.PlayScreenshotTour -Pandroid.testInstrumentationRunnerArguments.playScreenshots=true -Pandroid.testInstrumentationRunnerArguments.downloadSmokeModels=true -Pandroid.testInstrumentationRunnerArguments.acceptModelLicencesForSmoke=true; status=$?; adb pull /sdcard/Android/data/sh.voicestudio.mobile/files/play-screenshots "$RUNNER_TEMP"; mkdir -p "$HOST_WORKSPACE/wsl-out" && cp -r "$RUNNER_TEMP/play-screenshots" "$HOST_WORKSPACE/wsl-out/"; exit $status'
+      shell: wslbash {0}
+    - id: linux_android_android_screenshots_upload
+      if: ${{ always() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.mobile == 'true' && steps.linux_android_tour.outcome != 'skipped' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: android-play-screenshots
+        path: wsl-out/play-screenshots/*.png
+        if-no-files-found: error
+        retention-days: '30'
+      continue-on-error: true
+    - name: Wait before retrying android-play-screenshots upload (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.mobile == 'true' && steps.linux_android_android_screenshots_upload.outcome == 'failure' && steps.wsl.outcome == 'success' }}
+      working-directory: mobile/android
+      run: sleep 10
+      shell: wslbash {0}
+    - name: Retry android-play-screenshots upload (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.mobile == 'true' && steps.linux_android_android_screenshots_upload.outcome == 'failure' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: android-play-screenshots
+        path: wsl-out/play-screenshots/*.png
+        if-no-files-found: error
+        retention-days: '30'
+    - name: Linux build dependencies (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.install == 'true' && steps.wsl.outcome == 'success' }}
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+      run: |
+        helper=.github/scripts/apt-retry.sh
+        # An older release tag predates the helper; take it from this workflow's commit.
+        if [ ! -f "$helper" ]; then
+          helper="$RUNNER_TEMP/apt-retry.sh"
+          gh api -H "Accept: application/vnd.github.raw" \
+            "repos/$GITHUB_REPOSITORY/contents/.github/scripts/apt-retry.sh?ref=$GITHUB_SHA" > "$helper"
+        fi
+        bash "$helper" install build-essential pkg-config libasound2-dev libxdo-dev libxtst-dev libx11-dev libxkbcommon-dev libwayland-dev libssl-dev binutils zsync
+      shell: wslbash {0}
+    - name: Shell safety cases (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.install == 'true' && steps.wsl.outcome == 'success' }}
+      working-directory: electron
+      run: node --test tests/shell-installer.test.mjs tests/installer-worker.test.mjs
+      shell: wslbash {0}
+    - name: Command installation and launcher migration (macOS/Linux) (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.install == 'true' && steps.wsl.outcome == 'success' }}
+      run: python3 scripts/cli_install_smoke.py
+      shell: wslbash {0}
+    - name: Install latest release (macOS/Linux) (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.install == 'true' && steps.wsl.outcome == 'success' }}
+      run: sh scripts/install.sh
+      shell: wslbash {0}
+    - name: Build and install main (macOS/Linux) (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.install == 'true' && steps.wsl.outcome == 'success' }}
+      run: |
+        if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+          # Exercise the PR source as main before its installer changes are merged.
+          git init --bare -q --initial-branch=main "$RUNNER_TEMP/voicestudio-main.git"
+          git --git-dir "$RUNNER_TEMP/voicestudio-main.git" config receive.shallowUpdate true
+          git push "$RUNNER_TEMP/voicestudio-main.git" HEAD:refs/heads/main
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="url.file://$RUNNER_TEMP/voicestudio-main.git.insteadOf"
+          export GIT_CONFIG_VALUE_0=https://github.com/debpalash/VoiceStudio.git
+        fi
+        sh scripts/install.sh --main
+      shell: wslbash {0}
+    - name: Verify and uninstall Electron (macOS/Linux) (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.runtime != 'false' && inputs.install == 'true' && steps.wsl.outcome == 'success' }}
+      run: |
+        if [ "$(uname)" = Darwin ]; then
+          test -f /Applications/VoiceStudio.app/Contents/Resources/app.asar
+        else
+          test -x "$HOME/.local/bin/VoiceStudio"
+        fi
+        sh scripts/install.sh --uninstall
+        if [ "$(uname)" = Darwin ]; then
+          test ! -e /Applications/VoiceStudio.app
+        else
+          test ! -e "$HOME/.local/bin/VoiceStudio"
+        fi
+      shell: wslbash {0}
+    - name: Install test dependencies (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.rocm == 'true' && steps.wsl.outcome == 'success' }}
+      run: |-
+        uv venv -q --seed --python 3.12 "$HOME/py312"
+        export PATH="$HOME/py312/bin:$PATH"
+        python -m pip install --disable-pip-version-check pytest pyyaml numpy
+      shell: wslbash {0}
+    - name: Windows ROCm recipe tests (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.rocm == 'true' && steps.wsl.outcome == 'success' }}
+      env:
+        PYTHONPATH: backend
+        PYTHONUTF8: '1'
+      run: |
+        export PATH="$HOME/py312/bin:$PATH"
+        python -m pytest \
+          tests/test_windows_rocm_gfx1010.py \
+          tests/test_windows_rocm_rocm10.py \
+          tests/test_windows_rocm_install.py \
+          tests/test_windows_rocm_provision.py \
+          tests/test_windows_rocm_verification.py \
+          tests/test_windows_rocm_native_integrity.py \
+          tests/test_windows_rocm_sdk_integrity.py \
+          tests/test_windows_rocm_failure_policy.py \
+          tests/test_windows_rocm_heavy_gates.py \
+          tests/test_windows_rocm_import_exceptions.py \
+          tests/test_windows_rocm_native_imports.py \
+          tests/test_windows_rocm_prerequisites.py \
+          tests/test_windows_rocm_smoke_local.py \
+          -q --tb=short
+      shell: wslbash {0}
+    - name: Every declared overlay is hash-pinned and consistent (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.rocm == 'true' && steps.wsl.outcome == 'success' }}
+      env:
+        PYTHONPATH: backend
+        PYTHONUTF8: '1'
+      run: |
+        export PATH="$HOME/py312/bin:$PATH"
+        python - <<'PY'
+        import json
+        import re
+        import sys
+
+        from core.windows_rocm import install, recipe as recipes
+
+        data = json.loads(recipes.RECIPE_PATH.read_text(encoding="utf-8"))
+        variant = data["rocm10"]
+        archs = set(variant["devices"])
+        failures = []
+        if not archs:
+            failures.append("rocm10 overlay declares no devices")
+
+        for arch in sorted(archs):
+            selected = recipes.load_recipe(architecture=arch)
+            if selected["gpu_architectures"] != [arch]:
+                failures.append(f"{arch}: selection returned {selected['gpu_architectures']}")
+            for line in install.hashed_requirements(selected).splitlines():
+                url, digest = line.split(" --hash=sha256:")
+                if not re.fullmatch(r"[0-9a-f]{64}", digest):
+                    failures.append(f"{arch}: unpinned artifact {url}")
+                if not url.startswith("https://stable.repo.amd.com/rocm/whl-next/"):
+                    failures.append(f"{arch}: unexpected source {url}")
+            foreign = [
+                pin for pin in selected["runtime"]["packages"]
+                if re.search(r"(rocm-sdk-device|amd-torch-device|amd-torchvision-device)-", pin)
+                and f"-{arch}==" not in pin
+            ]
+            if foreign:
+                failures.append(f"{arch}: foreign device packages {foreign}")
+            print(f"{arch}: {len(selected['runtime']['packages'])} pinned runtime packages, "
+                  f"ct2={recipes.ct2_supported(selected)}")
+
+        # The stock 7.2.1 matrix must not silently gain an overlay architecture.
+        # Read it from the JSON, not through load_recipe(None): that call
+        # auto-detects the host GPU, so on an RDNA 1 machine it would return
+        # the overlay and the check would compare the overlay with itself.
+        overlap = archs & set(data["gpu_architectures"])
+        if overlap:
+            failures.append(f"overlay architectures also in the 7.2.1 matrix: {sorted(overlap)}")
+
+        if failures:
+            print("\n".join(failures), file=sys.stderr)
+            raise SystemExit(1)
+        print("every declared overlay is hash-pinned, single-architecture and sourced from AMD")
+        PY
+      shell: wslbash {0}
+    - name: Docs mention the recipes they describe (Linux)
+      if: ${{ !cancelled() && github.event_name != 'schedule' && inputs.rocm == 'true' && steps.wsl.outcome == 'success' }}
+      run: |
+        set -euo pipefail
+        doc=docs/install/windows-rocm.md
+        test -f "$doc"
+        # A recipe change that leaves the install guide describing another
+        # architecture is the drift this repo has hit before.
+        for arch in gfx1010 gfx1030 gfx1031 gfx1032; do
+          grep -q "$arch" "$doc" || { echo "::error::$doc does not mention $arch"; exit 1; }
+        done
+        grep -q "ct2_supported" "$doc" || { echo "::error::$doc must state the CTranslate2 boundary"; exit 1; }
+      shell: wslbash {0}
