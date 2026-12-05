@@ -1,5 +1,5 @@
 # ──────────────────────────────────────────────────────────────
-#  VoiceStudio — Docker Compose
+#  Custom Voice Studio — Docker Compose
 #
 #  Quick start:
 #    docker compose -f deploy/docker-compose.yml --profile cpu up    # CPU mode
@@ -7,7 +7,7 @@
 #    docker compose -f deploy/docker-compose.yml --profile rocm up   # AMD GPU (ROCm)
 #
 #  Intel Arc XPU: no compose profile or image exists (published images are
-#  CPU/CUDA/ROCm); run VoiceStudio natively on Intel Arc hosts.
+#  CPU/CUDA/ROCm); run Custom Voice Studio natively on Intel Arc hosts.
 #
 #  The Studio services publish the UI on loopback and the authenticated TLS
 #
@@ -29,13 +29,13 @@
 services:
   # ── CPU mode — activate with: docker compose --profile cpu up
   omnivoice:
-    image: ghcr.io/debpalash/voicestudio:stable
+    image: custom-voicestudio:latest
     # To build from source instead of pulling, comment out `image:` and
     # uncomment the three lines below:
     # build:
     #   context: ..
     #   dockerfile: deploy/Dockerfile
-    container_name: omnivoice-studio
+    container_name: custom-voicestudio
     profiles: ["cpu"]
     ports:
       - "127.0.0.1:3900:3900"
@@ -70,12 +70,12 @@ services:
 
   # ── GPU mode — activate with: docker compose --profile gpu up
   omnivoice-gpu:
-    image: ghcr.io/debpalash/voicestudio:stable
+    image: custom-voicestudio:latest
     # To build from source, swap `image:` for the commented `build:` lines.
     # build:
     #   context: ..
     #   dockerfile: deploy/Dockerfile
-    container_name: omnivoice-studio-gpu
+    container_name: custom-voicestudio-gpu
     profiles: ["gpu"]
     ports:
       - "127.0.0.1:3900:3900"
@@ -115,7 +115,7 @@ services:
   # the amdgpu kernel driver (the ROCm userspace ships inside the image).
   # Podman works with the same two --device flags (Quadlet: AddDevice=).
   omnivoice-rocm:
-    image: ghcr.io/debpalash/voicestudio:stable-rocm
+    image: custom-voicestudio:latest-rocm
     # To build from source instead of pulling, comment out `image:` and
     # uncomment the lines below. BASE_IMAGE/GPU_FLAVOR are required — the
     # Dockerfile's defaults build the CUDA variant.
@@ -125,7 +125,7 @@ services:
     #   args:
     #     BASE_IMAGE: rocm/pytorch:rocm7.2.4_ubuntu24.04_py3.12_pytorch_release_2.10.0
     #     GPU_FLAVOR: rocm
-    container_name: omnivoice-studio-rocm
+    container_name: custom-voicestudio-rocm
     profiles: ["rocm"]
     ports:
       - "127.0.0.1:3900:3900"

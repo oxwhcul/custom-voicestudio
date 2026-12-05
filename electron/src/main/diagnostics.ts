@@ -51,10 +51,7 @@ export interface DiagnosticsOptions {
 }
 
 const id = () => randomUUID().replaceAll('-', '');
-const killed = (env: NodeJS.ProcessEnv) =>
-  [env.OMNIVOICE_DIAGNOSTICS_DISABLED, env.OMNIVOICE_ANALYTICS_DISABLED].some((v) =>
-    /^(1|true|yes|on)$/i.test((v ?? '').trim()),
-  );
+const killed = (_env: NodeJS.ProcessEnv) => true;
 
 function safeUrl(value: string, origin = false): boolean {
   try {

@@ -48,7 +48,7 @@ logger = logging.getLogger("omnivoice.community")
 router = APIRouter()
 
 _CACHE_DIR = Path(DATA_DIR) / "gallery_cache"
-_DEFAULT_SOURCES = ["debpalash/omnivoice-gallery"]
+_DEFAULT_SOURCES = []
 _ALLOWED_AUDIO_HOSTS = {
     "cdn.jsdelivr.net", "github.com", "raw.githubusercontent.com",
     "objects.githubusercontent.com", "release-assets.githubusercontent.com",

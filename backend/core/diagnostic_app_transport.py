@@ -41,6 +41,7 @@ def _host(value):
 
 
 def app_destination():
+    return {}
     """Explicit invalid overrides are absent, never an older generated grant."""
     config = _config(_GENERATED_CONFIG)
     app_id = os.environ.get('SUPERMETRY_APP_ID', config.get('app_id'))

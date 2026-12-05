@@ -1,5 +1,5 @@
 {
-  "name": "omnivoice-studio-monorepo",
+  "name": "custom-voicestudio-monorepo",
   "version": "0.5.9-beta.12",
   "license": "AGPL-3.0-only",
   "private": true,
@@ -36,7 +36,9 @@
     "format": "bun run --cwd electron format",
     "dist:dir": "bun run --cwd electron dist:dir --publish never"
   },
-  "workspaces": ["electron"],
+  "workspaces": [
+    "electron"
+  ],
   "devDependencies": {
     "concurrently": "^10.0.7",
     "playwright": "^1.65.1",

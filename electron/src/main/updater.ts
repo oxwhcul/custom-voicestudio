@@ -20,12 +20,12 @@ const { autoUpdater, CancellationToken } = updaterPackage;
 // `latest/download` never serves a prerelease, so Beta resolves its release
 // through the releases API (see resolveBetaFeed).
 export type UpdateChannel = 'stable' | 'beta';
-const STABLE_FEED = 'https://github.com/oxwhcul/VoiceStudio/releases/latest/download';
-const RELEASES_API = 'https://api.github.com/repos/oxwhcul/VoiceStudio/releases?per_page=30';
-const LATEST_RELEASE_API = 'https://api.github.com/repos/oxwhcul/VoiceStudio/releases/latest';
+const STABLE_FEED = '';
+const RELEASES_API = '';
+const LATEST_RELEASE_API = '';
 const GITHUB_API_HEADERS = {
   Accept: 'application/vnd.github+json',
-  'User-Agent': 'VoiceStudio',
+  'User-Agent': 'CustomVoiceStudio',
 } as const;
 
 /**
@@ -257,7 +257,7 @@ export async function resolveUpdateFeedUrl(
   const response = await fetcher(RELEASES_API, {
     headers: {
       Accept: 'application/vnd.github+json',
-      'User-Agent': 'VoiceStudio',
+      'User-Agent': 'CustomVoiceStudio',
     },
     signal: AbortSignal.timeout(10_000),
   });
@@ -326,7 +326,7 @@ export async function listDesktopReleases(
   const response = await fetcher(RELEASES_API, {
     headers: {
       Accept: 'application/vnd.github+json',
-      'User-Agent': 'VoiceStudio',
+      'User-Agent': 'CustomVoiceStudio',
     },
     signal: AbortSignal.timeout(10_000),
   });
@@ -1035,7 +1035,7 @@ export class DesktopUpdater {
   }
 
   private unsupportedReason() {
-    return applicationUpdatesUnsupportedReason(app.isPackaged, this.distribution);
+    return 'no-update-config';
   }
 
   private patch(value: Partial<UpdateState>): void {

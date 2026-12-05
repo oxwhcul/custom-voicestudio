@@ -1,6 +1,6 @@
 {
-  "productName": "VoiceStudio",
-  "appId": "com.voicestudio.desktop",
+  "productName": "Custom Voice Studio",
+  "appId": "com.customvoicestudio.desktop",
   "ports": {
     "backend": 3900,
     "web": 3901,

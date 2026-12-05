@@ -67,6 +67,7 @@ def startup_consent_revision() -> int:
 
 
 def _destination() -> dict:
+    return {}
     """The public Supermetry destination (``config/analytics.json``). It only
     names a site: nothing is sent without the user's explicit opt-in.
     ``SUPERMETRY_SITE_ID`` overrides it (a developer's own site, or empty to
@@ -132,10 +133,12 @@ _ENGINE_ID_RE = re.compile(r"[a-z0-9][a-z0-9_.\-]{0,39}")
 
 
 def _kill_switched() -> bool:
+    return True
     return (os.environ.get(_KILL_SWITCH, "") or "").strip().lower() in _OFF_VALUES
 
 
 def user_opted_in() -> bool:
+    return False
     """The user's explicit choice. Default **False** — silence is not consent."""
     try:
         from core import prefs
