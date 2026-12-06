@@ -152,7 +152,7 @@ for engine_id in ("voxcpm2", "indextts2", "ming-tts", "confucius4-tts"):
     assert spec is not None, f"Missing spec for {engine_id}"
     job = si._new_job(engine_id)
     si._run_install(spec, job)
-    if job["state"] != "done":
+    if job["state"] != "succeeded":
         raise RuntimeError(f"Sidecar install failed for {engine_id}: {job}")
     print(f"Pre-installed sidecar {engine_id} at {si.managed_checkout(spec)}")
 PY

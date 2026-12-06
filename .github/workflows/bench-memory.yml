@@ -91,7 +91,7 @@ jobs:
                   fi
                   ;;
                 voxcpm2|indextts2|ming-tts|confucius4-tts)
-                  uv run python - "$eid" <<'PY'
+                  uv run python - "$eid" > /tmp/sidecar_env.sh <<'PY'
           import sys
           sys.path.insert(0, "backend")
           import services.sidecar_install as si
@@ -99,16 +99,18 @@ jobs:
           eid = sys.argv[1]
           spec = si.get_spec(eid)
           if spec is None:
-              print(f"No sidecar spec for {eid}")
               raise SystemExit(0)
           ok, why = si.host_support(spec)
           if not ok:
-              print(f"Skipping sidecar install for {eid}: {why}")
+              print(f"# Skipping {eid}: {why}", file=sys.stderr)
               raise SystemExit(0)
           job = si._new_job(eid)
           si._run_install(spec, job)
-          print(f"Sidecar install {eid}: state={job['state']} error={job.get('error')}")
+          print(f"# Sidecar install {eid}: state={job['state']} error={job.get('error')}", file=sys.stderr)
+          if job["state"] == "succeeded":
+              print(f"export {spec.env_var}='{si.managed_checkout(spec)}'")
           PY
+                  source /tmp/sidecar_env.sh
                   ;;
               esac
             fi
