@@ -1,0 +1,38 @@
+name: Build Windows Electron Installer
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.2"
+
+      - uses: astral-sh/setup-uv@v5
+
+      - name: Install JS dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build Windows x64 Electron installer
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: bun run --cwd electron dist
+
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: custom-voicestudio-win-x64
+          path: |
+            electron/dist/*.exe
+            electron/dist/*.blockmap
+            electron/dist/latest*.yml
+          if-no-files-found: error
