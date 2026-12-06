@@ -13,8 +13,11 @@ si._host_family = lambda: flavor
 for engine_id in ("voxcpm2", "indextts2", "ming-tts", "confucius4-tts"):
     spec = si.get_spec(engine_id)
     assert spec is not None, f"Missing spec for {engine_id}"
-    if engine_id == "indextts2" and arch in ("aarch64", "arm64"):
-        print("Skipping sidecar indextts2 on arm64: upstream pins torch==2.8.0+cu128 (x86_64/win_amd64 only)")
+    if engine_id == "indextts2" and (flavor != "cuda" or arch in ("aarch64", "arm64")):
+        print(
+            f"Skipping sidecar indextts2 for GPU_FLAVOR={flavor}, arch={arch}: "
+            "upstream pins torch/torchaudio==2.8.*+cu128"
+        )
         continue
     ok, why = si.host_support(spec)
     if not ok:
