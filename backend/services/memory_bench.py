@@ -189,6 +189,12 @@ def _run_worker(engine_id: str, *, accept_licences: bool = False) -> dict[str, A
     t0 = time.perf_counter()
     try:
         try:
+            from core import database
+
+            database.init_db()
+        except Exception:
+            pass
+        try:
             early = _execute_engine(engine_id)
         except Exception as exc:
             if accept_licences and type(exc).__name__ == "ModelLicenceNotAccepted" and _accept_missing_licences(exc):
