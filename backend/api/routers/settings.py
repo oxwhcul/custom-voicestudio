@@ -245,6 +245,31 @@ def set_offload_after_generation(body: _OffloadAfterGenerationBody):
     return _offload_after_generation_state()
 
 
+class _MemoryBenchBody(BaseModel):
+    engines: list[str] | None = Field(default=None, description="Optional list of engine IDs to benchmark")
+    floor_gb: float = Field(default=1.5, ge=0.5, le=32.0, description="Minimum free RAM safety floor in GiB")
+
+
+@router.get("/perf/memory-bench", dependencies=[Depends(reject_cross_site_get)])
+def get_memory_bench():
+    """Return current/last isolated per-model RAM & VRAM benchtest state."""
+    from services.memory_bench import get_bench_state
+
+    return get_bench_state()
+
+
+@router.post("/perf/memory-bench", dependencies=[Depends(require_admin_action)])
+def run_memory_bench(body: _MemoryBenchBody | None = None):
+    """Run an isolated per-model RAM & VRAM benchtest in the background."""
+    from services.memory_bench import start_bench_job
+
+    req = body or _MemoryBenchBody()
+    try:
+        return start_bench_job(req.engines, floor_gb=req.floor_gb)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 # ── OmniVoice GGUF resident server (#3654) ────────────────────────────────
 
 

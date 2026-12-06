@@ -1,0 +1,44 @@
+name: Memory Benchtest
+
+on:
+  workflow_dispatch:
+    inputs:
+      engines:
+        description: "Comma-separated engines to benchmark"
+        type: string
+        default: "omnivoice,faster-whisper"
+      floor_gb:
+        description: "Minimum free RAM (GiB) safety floor before each engine"
+        type: string
+        default: "1.5"
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/.ghcup || true
+          free -m
+
+      - name: Install uv and Python dependencies
+        run: |
+          python3 -m pip install --break-system-packages --no-cache-dir -q uv
+          uv sync --no-dev
+
+      - name: Run per-model memory benchtest (CPU runner — measures RAM/RSS)
+        env:
+          HF_HOME: /tmp/hf_bench_cache
+          OMNIVOICE_DATA_DIR: /tmp/vs_bench_data
+          OMNIVOICE_BENCH_FLOOR_GB: ${{ inputs.floor_gb }}
+        run: |
+          uv run python scripts/bench_memory.py \
+            --engines "${{ inputs.engines }}" \
+            --floor-gb "${{ inputs.floor_gb }}" \
+            --markdown

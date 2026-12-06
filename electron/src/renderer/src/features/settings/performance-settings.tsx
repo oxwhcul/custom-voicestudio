@@ -8,6 +8,7 @@ import {
   ZapIcon,
 } from 'lucide-react';
 import { GpuAcceleration } from './gpu-acceleration';
+import { MemoryBench } from './memory-bench';
 import { SystemPreflight } from './system-preflight';
 import { PerformanceProfile } from '@/components/performance-profile';
 import { familyIcons, modelFamilies } from './model-family';
@@ -109,6 +110,7 @@ export function PerformanceSettings() {
   return (
     <>
       <SystemPreflight />
+      <MemoryBench />
       <SettingsSection icon={ZapIcon} title={t('performanceProfile.title')}>
         <div className="p-4">
           <PerformanceProfile variant="settings" />
