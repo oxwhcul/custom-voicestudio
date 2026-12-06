@@ -145,20 +145,9 @@ ENV OMNIVOICE_COSYVOICE_GGUF_DIR=/opt/cosyvoice-gguf \
 
 # Pre-install CUDA sidecar venvs outside /app/omnivoice_data, clean eagerly fetched HF weights,
 # and chown in the same RUN layer to avoid duplicating ~15-20 GB in overlayfs.
+COPY deploy/install_sidecars.py ./deploy/install_sidecars.py
 RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
-    OMNIVOICE_DATA_DIR=/opt/voicestudio_engines \
-    python3 -c '
-import services.sidecar_install as si
-si._host_family = lambda: "cuda"
-for engine_id in ("voxcpm2", "indextts2", "ming-tts", "confucius4-tts"):
-    spec = si.get_spec(engine_id)
-    assert spec is not None, f"Missing spec for {engine_id}"
-    job = si._new_job(engine_id)
-    si._run_install(spec, job)
-    if job["state"] != "succeeded":
-        raise RuntimeError(f"Sidecar install failed for {engine_id}: {job}")
-    print(f"Pre-installed sidecar {engine_id} at {si.managed_checkout(spec)}")
-' \
+    OMNIVOICE_DATA_DIR=/opt/voicestudio_engines python3 deploy/install_sidecars.py \
     && rm -rf /app/omnivoice_data/huggingface/* /root/.cache/huggingface/* \
     && (getent group 1000 >/dev/null || groupadd -g 1000 appuser) \
     && (id -u 1000 >/dev/null 2>&1 || useradd -m -u 1000 -g 1000 appuser) \
