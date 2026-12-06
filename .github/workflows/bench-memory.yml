@@ -83,9 +83,12 @@ jobs:
             if [ "$INSTALL_SIDECARS" = "true" ]; then
               case "$eid" in
                 cosyvoice-gguf)
-                  build_cosyvoice_cpp
-                  export OMNIVOICE_COSYVOICE_GGUF_DIR=/tmp/cosyvoice_cpp/bin
-                  export LD_LIBRARY_PATH="/tmp/cosyvoice_cpp/lib:${LD_LIBRARY_PATH:-}"
+                  if build_cosyvoice_cpp; then
+                    export OMNIVOICE_COSYVOICE_GGUF_DIR=/tmp/cosyvoice_cpp/bin
+                    export LD_LIBRARY_PATH="/tmp/cosyvoice_cpp/lib:${LD_LIBRARY_PATH:-}"
+                  else
+                    echo "WARNING: cosyvoice.cpp build failed (likely upstream ORT 404); bench_memory will mark cosyvoice-gguf skipped"
+                  fi
                   ;;
                 voxcpm2|indextts2|ming-tts|confucius4-tts)
                   uv run python - "$eid" <<'PY'
