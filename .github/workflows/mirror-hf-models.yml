@@ -1,0 +1,111 @@
+name: Mirror HF Models
+
+on:
+  workflow_dispatch:
+    inputs:
+      private:
+        description: "Create/keep mirrored repos private"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  mirror:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        model:
+          - source: "Lourdle/Fun-CosyVoice3-0.5B-2512-GGUF"
+            revision: "ab01740bbbfcc059fd748163787554f7c8977e64"
+          - source: "k2-fsa/OmniVoice"
+            revision: "c5fdb5ccb189668d56333f77ba2629f4cd7535f4"
+          - source: "eustlb/higgs-audio-v2-tokenizer"
+            revision: "528e871c2a26c4f0f7773b9754e2e1acae20899d"
+          - source: "openbmb/VoxCPM2"
+            revision: "bffb3df5a29440629464e5e839f4d214c8714c3d"
+          - source: "IndexTeam/IndexTTS-2.5"
+            revision: "d0aa86e75bb6f3437f3831e95056fa72842d89ef"
+          - source: "inclusionAI/Ming-3.0-tts-0.5b"
+            revision: "7247f4c94a5b2e987404ed28a5cfec41b1a4ca61"
+          - source: "netease-youdao/Confucius4-TTS"
+            revision: "main"
+          - source: "facebook/w2v-bert-2.0"
+            revision: "main"
+          - source: "funasr/campplus"
+            revision: "main"
+          - source: "nvidia/bigvgan_v2_22khz_80band_256x"
+            revision: "main"
+
+    steps:
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/.ghcup || true
+          df -h /
+
+      - name: Install huggingface_hub
+        run: |
+          python3 -m pip install --break-system-packages --no-cache-dir -q "huggingface_hub>=0.28.0" "hf_transfer>=0.1.9"
+
+      - name: Mirror ${{ matrix.model.source }}
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_HUB_ENABLE_HF_TRANSFER: "1"
+          SOURCE_REPO: ${{ matrix.model.source }}
+          SOURCE_REV: ${{ matrix.model.revision }}
+          PRIVATE_REPO: ${{ inputs.private }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import shutil
+          import tempfile
+          from pathlib import Path
+          from huggingface_hub import HfApi, snapshot_download
+
+          token = os.environ.get("HF_TOKEN", "").strip()
+          if not token:
+              raise SystemExit("HF_TOKEN secret is empty or not set")
+
+          source_repo = os.environ["SOURCE_REPO"]
+          source_rev = os.environ["SOURCE_REV"]
+          private = os.environ.get("PRIVATE_REPO", "true").lower() == "true"
+
+          api = HfApi(token=token)
+          owner = api.whoami()["name"]
+          target_name = source_repo.split("/", 1)[1]
+          target_repo = f"{owner}/{target_name}"
+
+          api.create_repo(repo_id=target_repo, repo_type="model", private=private, exist_ok=True)
+
+          with tempfile.TemporaryDirectory(prefix="hf-mirror-") as tmp:
+              local_dir = Path(tmp) / "snapshot"
+              snapshot_download(
+                  repo_id=source_repo,
+                  revision=source_rev,
+                  local_dir=str(local_dir),
+                  token=None,
+              )
+              # Strip .cache/huggingface metadata created by snapshot_download
+              hf_meta = local_dir / ".cache"
+              if hf_meta.exists():
+                  shutil.rmtree(hf_meta)
+
+              api.upload_folder(
+                  folder_path=str(local_dir),
+                  repo_id=target_repo,
+                  repo_type="model",
+                  commit_message=f"Mirror {source_repo}@{source_rev}",
+              )
+
+          new_sha = api.repo_info(repo_id=target_repo, repo_type="model").sha
+          print(f"MIRRORED {source_repo}@{source_rev} -> {target_repo}@{new_sha} (private={private})")
+
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary:
+              with open(summary, "a", encoding="utf-8") as f:
+                  f.write(f"| `{source_repo}` | `{source_rev}` | `{target_repo}` | `{new_sha}` | `{private}` |\n")
+          PY
