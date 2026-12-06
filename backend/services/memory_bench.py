@@ -140,7 +140,7 @@ def _run_worker(engine_id: str) -> dict[str, Any]:
         if engine_id == "faster-whisper":
             from services import asr_backend
 
-            backend = asr_backend.get_asr_backend(engine_id)
+            backend = asr_backend.FasterWhisperBackend()
             ok, reason = backend.is_available()
             if not ok:
                 return {"status": "skipped", "reason": reason}
@@ -151,13 +151,25 @@ def _run_worker(engine_id: str) -> dict[str, Any]:
         else:
             from services import tts_backend
 
-            backend = tts_backend.get_tts_backend(engine_id)
+            backend_cls = tts_backend.get_backend_class(engine_id)
+            backend = backend_cls()
             ok, reason = backend.is_available()
             if not ok:
                 return {"status": "skipped", "reason": reason}
             if getattr(backend, "gpu_compat", None) == ("cuda",) and gpu_vram_used_mb() is None:
                 return {"status": "skipped", "reason": "Requires NVIDIA CUDA GPU"}
-            backend.generate(text="Hello, world.", language="en")
+            with tempfile.TemporaryDirectory(prefix="vs-bench-tts-") as tmp:
+                if not getattr(backend, "supports_voice_design", True):
+                    ref_wav = Path(tmp) / "ref.wav"
+                    _write_silent_wav(ref_wav, seconds=1.5)
+                    backend.generate(
+                        text="Hello, world.",
+                        language="en",
+                        ref_audio=str(ref_wav),
+                        ref_text="Hello.",
+                    )
+                else:
+                    backend.generate(text="Hello, world.", language="en")
 
         try:
             from services import model_manager as mm
