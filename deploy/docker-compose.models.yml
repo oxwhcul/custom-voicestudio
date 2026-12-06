@@ -3,7 +3,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.models
-    image: custom-voicestudio:models
+    image: ghcr.io/oxwhcul/custom-voicestudio:models
     container_name: custom-voicestudio
     user: "1000:1000"
     ports:
