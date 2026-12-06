@@ -143,15 +143,13 @@ COPY --from=cosyvoice-cpp-builder /out/ort_lib/ /opt/onnxruntime/lib/
 ENV OMNIVOICE_COSYVOICE_GGUF_DIR=/opt/cosyvoice-gguf \
     LD_LIBRARY_PATH=/opt/onnxruntime/lib:${LD_LIBRARY_PATH}
 
-# Pre-install CUDA sidecar venvs outside /app/omnivoice_data so host volume mounts do not shadow them
+# Pre-install CUDA sidecar venvs outside /app/omnivoice_data, clean eagerly fetched HF weights,
+# and chown in the same RUN layer to avoid duplicating ~15-20 GB in overlayfs.
 RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
     OMNIVOICE_DATA_DIR=/opt/voicestudio_engines \
-    python3 - <<'PY'
+    python3 -c '
 import services.sidecar_install as si
-
-# Force CUDA wheel selection during GPU-less docker build
 si._host_family = lambda: "cuda"
-
 for engine_id in ("voxcpm2", "indextts2", "ming-tts", "confucius4-tts"):
     spec = si.get_spec(engine_id)
     assert spec is not None, f"Missing spec for {engine_id}"
@@ -160,7 +158,12 @@ for engine_id in ("voxcpm2", "indextts2", "ming-tts", "confucius4-tts"):
     if job["state"] != "succeeded":
         raise RuntimeError(f"Sidecar install failed for {engine_id}: {job}")
     print(f"Pre-installed sidecar {engine_id} at {si.managed_checkout(spec)}")
-PY
+' \
+    && rm -rf /app/omnivoice_data/huggingface/* /root/.cache/huggingface/* \
+    && (getent group 1000 >/dev/null || groupadd -g 1000 appuser) \
+    && (id -u 1000 >/dev/null 2>&1 || useradd -m -u 1000 -g 1000 appuser) \
+    && mkdir -p /app/omnivoice_data /opt/voicestudio_engines /opt/cosyvoice-gguf /opt/onnxruntime \
+    && chown -R 1000:1000 /app /opt/voicestudio_engines /opt/cosyvoice-gguf /opt/onnxruntime
 
 ENV OMNIVOICE_VOXCPM2_DIR=/opt/voicestudio_engines/engines/voxcpm2/voxcpm2 \
     OMNIVOICE_INDEXTTS_DIR=/opt/voicestudio_engines/engines/indextts2/index-tts-2.5 \
@@ -175,10 +178,6 @@ VOLUME ["/app/omnivoice_data"]
 
 ARG BUILD_COMMIT=unknown
 ENV OMNIVOICE_BUILD_COMMIT=${BUILD_COMMIT}
-
-RUN (getent group 1000 >/dev/null || groupadd -g 1000 appuser) && (id -u 1000 >/dev/null 2>&1 || useradd -m -u 1000 -g 1000 appuser) \
-    && mkdir -p /app/omnivoice_data /opt/voicestudio_engines /opt/cosyvoice-gguf /opt/onnxruntime \
-    && chown -R 1000:1000 /app /opt/voicestudio_engines /opt/cosyvoice-gguf /opt/onnxruntime
 
 USER 1000:1000
 CMD ["python3", "backend/docker_entrypoint.py"]

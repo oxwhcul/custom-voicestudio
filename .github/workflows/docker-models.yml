@@ -21,7 +21,7 @@ jobs:
 
       - name: Maximize free runner disk space
         run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/.ghcup /usr/local/share/powershell /usr/local/share/chromium || true
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/.ghcup /usr/local/share/powershell /usr/local/share/chromium /opt/hostedtoolcache /usr/share/swift /usr/lib/jvm /usr/local/share/boost || true
           docker system prune -af || true
           df -h /
 
