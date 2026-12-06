@@ -2,9 +2,14 @@ name: Build Windows Electron Installer
 
 on:
   workflow_dispatch:
+    inputs:
+      version_tag:
+        description: "Optional release tag override (defaults to 0.1+<run_number>)"
+        type: string
+        default: ""
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-windows:
@@ -27,6 +32,39 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: bun run --cwd electron dist
 
+      - name: Generate SHA256SUMS.txt and scan all release files with VirusTotal
+        shell: bash
+        env:
+          VIRUSTOTAL_API_KEY: ${{ secrets.VIRUSTOTAL_API }}
+        run: |
+          set -euo pipefail
+          cd electron/release
+          rm -f SHA256SUMS.txt
+          files=()
+          for f in *.exe *.blockmap latest*.yml; do
+            [ -f "$f" ] && files+=("$f")
+          done
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No release files found in electron/release" >&2
+            exit 1
+          fi
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          files+=("SHA256SUMS.txt")
+
+          {
+            echo "## VirusTotal Scans (per file)"
+            echo ""
+            echo "| File | SHA-256 | VirusTotal Report |"
+            echo "| :--- | :--- | :--- |"
+          } > /tmp/release_notes.md
+
+          for f in "${files[@]}"; do
+            echo "=== Scanning $f with VirusTotal ==="
+            python ../../scripts/virustotal.py "$f" | tee /tmp/vt_out.txt
+            sha="$(sha256sum "$f" | awk '{print $1}')"
+            echo "| \`$f\` | \`$sha\` | https://www.virustotal.com/gui/file/$sha |" >> /tmp/release_notes.md
+          done
+
       - name: Upload Windows installer artifact
         uses: actions/upload-artifact@v4
         with:
@@ -35,4 +73,24 @@ jobs:
             electron/release/*.exe
             electron/release/*.blockmap
             electron/release/latest*.yml
+            electron/release/SHA256SUMS.txt
           if-no-files-found: error
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CUSTOM_TAG: ${{ inputs.version_tag }}
+          RUN_NUM: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          TAG="${CUSTOM_TAG:-0.1+${RUN_NUM}}"
+          cd electron/release
+          assets=()
+          for f in *.exe *.blockmap latest*.yml SHA256SUMS.txt; do
+            [ -f "$f" ] && assets+=("$f")
+          done
+          gh release create "$TAG" "${assets[@]}" \
+            --title "$TAG" \
+            --notes-file /tmp/release_notes.md \
+            --target "${{ github.sha }}"
