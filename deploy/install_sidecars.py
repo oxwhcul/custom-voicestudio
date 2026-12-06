@@ -2,15 +2,20 @@
 from __future__ import annotations
 
 import os
+import platform
 
 import services.sidecar_install as si
 
 flavor = os.environ.get("GPU_FLAVOR", "cuda").strip().lower() or "cuda"
+arch = platform.machine().lower()
 si._host_family = lambda: flavor
 
 for engine_id in ("voxcpm2", "indextts2", "ming-tts", "confucius4-tts"):
     spec = si.get_spec(engine_id)
     assert spec is not None, f"Missing spec for {engine_id}"
+    if engine_id == "indextts2" and arch in ("aarch64", "arm64"):
+        print("Skipping sidecar indextts2 on arm64: upstream pins torch==2.8.0+cu128 (x86_64/win_amd64 only)")
+        continue
     ok, why = si.host_support(spec)
     if not ok:
         print(f"Skipping sidecar {engine_id} for GPU_FLAVOR={flavor}: {why}")
