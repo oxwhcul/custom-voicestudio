@@ -40,6 +40,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 \
     glslc \
     libvulkan-dev \
+    spirv-headers \
+    spirv-tools \
     zlib1g-dev \
     && rm -rf /var/lib/apt/lists/*
 
