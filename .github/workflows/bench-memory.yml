@@ -55,16 +55,18 @@ jobs:
             fi
             sudo apt-get update -qq
             sudo apt-get install -y -qq --no-install-recommends build-essential cmake git zlib1g-dev ca-certificates
-            rm -rf /tmp/cosyvoice_cpp_src /tmp/ort.tgz /tmp/ort_prebuilt /tmp/cosyvoice_cpp
+            rm -rf /tmp/cosyvoice_cpp_src /tmp/ort.nupkg /tmp/ort_pkg /tmp/ort_prebuilt /tmp/cosyvoice_cpp
             git clone --recursive https://github.com/Lourdle/cosyvoice.cpp.git /tmp/cosyvoice_cpp_src
             (
               cd /tmp/cosyvoice_cpp_src
               git checkout 67d45feb2f654bbc66cca25bff78464b3ec08fa1
               git submodule update --init --recursive
-              ORT_URL="$(curl -fsSL 'https://api.github.com/repos/microsoft/onnxruntime/releases?per_page=10' | python3 -c 'import json,re,sys; rels=json.load(sys.stdin); urls=[a["browser_download_url"] for r in rels for a in r.get("assets",[]) if re.fullmatch(r"onnxruntime-linux-x64-[0-9.]+\.tgz", a.get("name",""))]; print(urls[0])')"
-              curl -fsSL -o /tmp/ort.tgz "$ORT_URL"
-              mkdir -p /tmp/ort_prebuilt
-              tar -xzf /tmp/ort.tgz -C /tmp/ort_prebuilt --strip-components=1
+              ORT_VER="$(curl -fsSL 'https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/index.json' | python3 -c 'import json,sys; vers=[v for v in json.load(sys.stdin)["versions"] if "-" not in v]; print(vers[-1])')"
+              curl -fsSL -o /tmp/ort.nupkg "https://www.nuget.org/api/v2/package/Microsoft.ML.OnnxRuntime/${ORT_VER}"
+              python3 -m zipfile -e /tmp/ort.nupkg /tmp/ort_pkg
+              mkdir -p /tmp/ort_prebuilt/include /tmp/ort_prebuilt/lib
+              cp -r /tmp/ort_pkg/build/native/include/* /tmp/ort_prebuilt/include/
+              cp -P /tmp/ort_pkg/runtimes/linux-x64/native/libonnxruntime.so* /tmp/ort_prebuilt/lib/
               cmake -S . -B build -DGGML_VULKAN=OFF -DCOSYVOICE_NO_ICU=ON -DCOSYVOICE_SERVER_NO_WEBUI=ON -DORT_PREBUILT_DIR=/tmp/ort_prebuilt
               cmake --build build --config Release --parallel
               mkdir -p /tmp/cosyvoice_cpp/bin /tmp/cosyvoice_cpp/lib
