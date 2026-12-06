@@ -6,7 +6,7 @@ on:
       private:
         description: "Create/keep mirrored repos private"
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: read
@@ -40,6 +40,14 @@ jobs:
             revision: "main"
           - source: "nvidia/bigvgan_v2_22khz_80band_256x"
             revision: "main"
+          - source: "Systran/faster-whisper-large-v3"
+            revision: "edaa852ec7e145841d8ffdb056a99866b5f0a478"
+          - source: "deepdml/faster-whisper-large-v3-turbo-ct2"
+            revision: "4df90f75321148c3a29a9e2351b7ddf8f5b115a8"
+          - source: "Systran/faster-whisper-medium"
+            revision: "08e178d48790749d25932bbc082711ddcfdfbc4f"
+          - source: "Systran/faster-whisper-small"
+            revision: "536b0662742c02347bc0e980a01041f333bce120"
 
     steps:
       - name: Free runner disk space
