@@ -35,6 +35,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     ca-certificates \
     cmake \
+    curl \
     git \
     glslc \
     libvulkan-dev \
@@ -46,7 +47,9 @@ RUN git clone --recursive https://github.com/Lourdle/cosyvoice.cpp.git \
     && cd cosyvoice.cpp \
     && git checkout 67d45feb2f654bbc66cca25bff78464b3ec08fa1 \
     && git submodule update --init --recursive \
-    && cmake -S . -B build -DGGML_VULKAN=ON -DCOSYVOICE_NO_ICU=ON -DCOSYVOICE_SERVER_NO_WEBUI=ON \
+    && curl -fsSL -o /tmp/ort.tgz https://github.com/microsoft/onnxruntime/releases/download/v1.24.4/onnxruntime-linux-x64-1.24.4.tgz \
+    && tar -xzf /tmp/ort.tgz -C /tmp \
+    && cmake -S . -B build -DGGML_VULKAN=ON -DCOSYVOICE_NO_ICU=ON -DCOSYVOICE_SERVER_NO_WEBUI=ON -DORT_PREBUILT_DIR=/tmp/onnxruntime-linux-x64-1.24.4 \
     && cmake --build build --config Release --parallel \
     && mkdir -p /out/bin /out/ort_lib \
     && cp build/bin/cosyvoice-server build/bin/cosyvoice-cli /out/bin/ \

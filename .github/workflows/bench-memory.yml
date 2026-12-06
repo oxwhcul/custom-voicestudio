@@ -55,13 +55,15 @@ jobs:
             fi
             sudo apt-get update -qq
             sudo apt-get install -y -qq --no-install-recommends build-essential cmake git zlib1g-dev ca-certificates
-            rm -rf /tmp/cosyvoice_cpp_src /tmp/cosyvoice_cpp
+            rm -rf /tmp/cosyvoice_cpp_src /tmp/ort.tgz /tmp/onnxruntime-linux-x64-1.24.4 /tmp/cosyvoice_cpp
             git clone --recursive https://github.com/Lourdle/cosyvoice.cpp.git /tmp/cosyvoice_cpp_src
             (
               cd /tmp/cosyvoice_cpp_src
               git checkout 67d45feb2f654bbc66cca25bff78464b3ec08fa1
               git submodule update --init --recursive
-              cmake -S . -B build -DGGML_VULKAN=OFF -DCOSYVOICE_NO_ICU=ON -DCOSYVOICE_SERVER_NO_WEBUI=ON
+              curl -fsSL -o /tmp/ort.tgz https://github.com/microsoft/onnxruntime/releases/download/v1.24.4/onnxruntime-linux-x64-1.24.4.tgz
+              tar -xzf /tmp/ort.tgz -C /tmp
+              cmake -S . -B build -DGGML_VULKAN=OFF -DCOSYVOICE_NO_ICU=ON -DCOSYVOICE_SERVER_NO_WEBUI=ON -DORT_PREBUILT_DIR=/tmp/onnxruntime-linux-x64-1.24.4
               cmake --build build --config Release --parallel
               mkdir -p /tmp/cosyvoice_cpp/bin /tmp/cosyvoice_cpp/lib
               cp build/bin/cosyvoice-server build/bin/cosyvoice-cli /tmp/cosyvoice_cpp/bin/
