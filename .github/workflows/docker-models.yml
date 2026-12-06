@@ -3,10 +3,18 @@ name: Build & Push Models Docker Image
 on:
   workflow_dispatch:
     inputs:
+      variant:
+        description: "Build variant (cuda | rocm | cpu)"
+        type: choice
+        options:
+          - cuda
+          - rocm
+          - cpu
+        default: "cuda"
       tag:
-        description: "Image tag on ghcr.io"
+        description: "Optional custom tag override (defaults to models, models-rocm, or models-cpu)"
         type: string
-        default: "models"
+        default: ""
 
 permissions:
   contents: read
@@ -14,7 +22,7 @@ permissions:
 
 jobs:
   build-and-push:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.variant == 'cpu' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
@@ -24,6 +32,24 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/.ghcup /usr/local/share/powershell /usr/local/share/chromium /opt/hostedtoolcache /usr/share/swift /usr/lib/jvm /usr/local/share/boost || true
           docker system prune -af || true
           df -h /
+
+      - name: Resolve variant build settings
+        id: cfg
+        run: |
+          case "${{ inputs.variant }}" in
+            cuda)
+              echo "base_image=pytorch/pytorch:2.10.0-cuda12.8-cudnn9-runtime" >> "$GITHUB_OUTPUT"
+              echo "default_tag=models" >> "$GITHUB_OUTPUT"
+              ;;
+            rocm)
+              echo "base_image=rocm/pytorch:rocm7.2.4_ubuntu24.04_py3.12_pytorch_release_2.10.0" >> "$GITHUB_OUTPUT"
+              echo "default_tag=models-rocm" >> "$GITHUB_OUTPUT"
+              ;;
+            cpu)
+              echo "base_image=cpu-base" >> "$GITHUB_OUTPUT"
+              echo "default_tag=models-cpu-arm64" >> "$GITHUB_OUTPUT"
+              ;;
+          esac
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -41,6 +67,8 @@ jobs:
           context: .
           file: deploy/Dockerfile.models
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/custom-voicestudio:${{ inputs.tag }}
+          tags: ghcr.io/${{ github.repository_owner }}/custom-voicestudio:${{ inputs.tag || steps.cfg.outputs.default_tag }}
           build-args: |
+            BASE_IMAGE=${{ steps.cfg.outputs.base_image }}
+            GPU_FLAVOR=${{ inputs.variant }}
             BUILD_COMMIT=${{ github.sha }}
