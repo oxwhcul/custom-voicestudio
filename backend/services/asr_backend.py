@@ -4186,6 +4186,14 @@ def transcribe_reference(audio_path: str, *, release_after: bool = False) -> str
     ``release_after`` is for serialized sidecar use only: unload all selected
     ASR weights before TTS loads, without evicting the API's shared live ASR.
     """
+    if not release_after:
+        try:
+            from services.low_ram import low_ram_headroom
+
+            if low_ram_headroom():
+                release_after = True
+        except Exception:
+            pass
     fingerprint = _ref_audio_fingerprint(audio_path)
     if fingerprint is not None:
         with _ref_transcript_lock:

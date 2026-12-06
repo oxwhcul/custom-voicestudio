@@ -279,9 +279,9 @@ def unload_sidecar(engine_id: str) -> int:
     return _force_reap(lambda b: b.id == engine_id)
 
 
-def unload_all_sidecars() -> int:
+def unload_all_sidecars(*, exclude: str | None = None) -> int:
     """Force-shut every live sidecar now (busy-guarded). Returns the count."""
-    return _force_reap(lambda b: True)
+    return _force_reap(lambda b: b.id != exclude) if exclude else _force_reap(lambda b: True)
 
 
 def _reaper_loop() -> None:
@@ -597,6 +597,10 @@ class SubprocessBackend(TTSBackend):
         # Capture before resolving/spawning: a concurrent promotion must cause
         # this process to be replaced on the next request, not lost in a race.
         self._sidecar_revision = revision
+
+        from services.low_ram import evict_for_low_ram
+
+        evict_for_low_ram(exclude_sidecar=self.id)
 
         # Env forwarding contract (Locked Decision D5):
         #   - Inherit the parent's full env via os.environ.copy().

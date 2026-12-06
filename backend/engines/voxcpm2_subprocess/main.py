@@ -430,6 +430,15 @@ def main() -> int:
     stdout = os.fdopen(_frame_fd, "wb")
 
     # Ready handshake fires BEFORE any heavy import.
+    try:
+        import importlib.util as _ilu
+        _lr_spec = _ilu.spec_from_file_location("low_ram", os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "services", "low_ram.py"))
+        if _lr_spec and _lr_spec.loader:
+            _lr_mod = _ilu.module_from_spec(_lr_spec)
+            _lr_spec.loader.exec_module(_lr_mod)
+            _lr_mod.trim_process_memory()
+    except Exception:
+        pass
     _send(stdout, {"op": "ready", "engine": "voxcpm2", "sample_rate": VOXCPM2_SAMPLE_RATE})
 
     while True:
