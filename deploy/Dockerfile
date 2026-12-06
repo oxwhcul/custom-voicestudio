@@ -236,7 +236,7 @@ ENV OMNIVOICE_BIND_HOST=0.0.0.0
 # be invalidated by it. Shown in bug reports to tell builds of one version apart.
 ARG BUILD_COMMIT=unknown
 ENV OMNIVOICE_BUILD_COMMIT=${BUILD_COMMIT}
-RUN groupadd -g 1000 appuser && useradd -m -u 1000 -g 1000 appuser \
+RUN (getent group 1000 >/dev/null || groupadd -g 1000 appuser) && (id -u 1000 >/dev/null 2>&1 || useradd -m -u 1000 -g 1000 appuser) \
     && mkdir -p /app/omnivoice_data && chown -R 1000:1000 /app
 USER 1000:1000
 ENTRYPOINT ["python3", "backend/docker_entrypoint.py"]
