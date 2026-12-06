@@ -188,12 +188,9 @@ def _run_worker(engine_id: str, *, accept_licences: bool = False) -> dict[str, A
     """Executed inside the isolated child process to load + run one engine."""
     t0 = time.perf_counter()
     try:
-        try:
-            from core import database
+        from core import db
 
-            database.init_db()
-        except Exception:
-            pass
+        db.init_db()
         try:
             early = _execute_engine(engine_id)
         except Exception as exc:
