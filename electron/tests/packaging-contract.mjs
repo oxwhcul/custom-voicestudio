@@ -119,7 +119,7 @@ const storeLabel = {
 }[DISTRIBUTION_TARGET];
 assert.equal(
   config.artifactName,
-  `${PRODUCT_NAME}-${storeLabel ?? ''}\${version}-\${os}-\${arch}.\${ext}`,
+  `${PRODUCT_NAME.replace(/[^A-Za-z0-9]+/g, '-')}-${storeLabel ?? ''}\${version}-\${os}-\${arch}.\${ext}`,
   'Direct downloads are VoiceStudio-<version>-<os>-<arch>; store packages stay labelled',
 );
 assert.equal(
