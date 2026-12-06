@@ -1554,7 +1554,18 @@
     "python_runtime_install_dialog_install": "इंस्टॉल करें",
     "python_runtime_installing": "निर्भरताएँ स्थापित हो रही हैं…",
     "python_runtime_repair_failed": "स्थापना पूरी नहीं हुई। सहेजा गया इंटरप्रेटर अपरिवर्तित है।",
-    "python_runtime_repair_blocked": "इस इंटरप्रेटर के लिए स्वचालित स्थापना उपलब्ध नहीं है। दूसरा परिवेश चुनें।"
+    "python_runtime_repair_blocked": "इस इंटरप्रेटर के लिए स्वचालित स्थापना उपलब्ध नहीं है। दूसरा परिवेश चुनें।",
+    "memory_bench_title": "Memory & VRAM Benchtest",
+    "memory_bench_run_label": "Measure per-model footprint",
+    "memory_bench_note": "Runs one engine at a time in an isolated subprocess with a free-RAM safety floor so you can verify RAM and VRAM usage on your machine.",
+    "memory_bench_engine_select": "Benchtest engine",
+    "memory_bench_all": "All engines",
+    "memory_bench_running": "Running…",
+    "memory_bench_start": "Run Benchtest",
+    "memory_bench_free_ram": "Free RAM",
+    "memory_bench_gpu_yes": "CUDA GPU detected",
+    "memory_bench_gpu_no": "No CUDA GPU (CPU RAM only)",
+    "memory_bench_testing": "Testing"
   },
   "gallery": {
     "empty_favorites": "अभी कोई पसंदीदा आवाज़ नहीं है",

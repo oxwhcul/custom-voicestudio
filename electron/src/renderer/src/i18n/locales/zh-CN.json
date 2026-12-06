@@ -1554,7 +1554,18 @@
     "python_runtime_install_dialog_install": "安装",
     "python_runtime_installing": "正在安装依赖…",
     "python_runtime_repair_failed": "安装未完成。已保存的解释器保持不变。",
-    "python_runtime_repair_blocked": "此解释器不支持自动安装。请选择其他环境。"
+    "python_runtime_repair_blocked": "此解释器不支持自动安装。请选择其他环境。",
+    "memory_bench_title": "Memory & VRAM Benchtest",
+    "memory_bench_run_label": "Measure per-model footprint",
+    "memory_bench_note": "Runs one engine at a time in an isolated subprocess with a free-RAM safety floor so you can verify RAM and VRAM usage on your machine.",
+    "memory_bench_engine_select": "Benchtest engine",
+    "memory_bench_all": "All engines",
+    "memory_bench_running": "Running…",
+    "memory_bench_start": "Run Benchtest",
+    "memory_bench_free_ram": "Free RAM",
+    "memory_bench_gpu_yes": "CUDA GPU detected",
+    "memory_bench_gpu_no": "No CUDA GPU (CPU RAM only)",
+    "memory_bench_testing": "Testing"
   },
   "gallery": {
     "empty_favorites": "暂无收藏",

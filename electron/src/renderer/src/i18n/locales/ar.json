@@ -1586,7 +1586,18 @@
     "python_runtime_install_dialog_install": "تثبيت",
     "python_runtime_installing": "جارٍ تثبيت الاعتماديات…",
     "python_runtime_repair_failed": "لم يكتمل التثبيت. لم يتغير المفسّر المحفوظ.",
-    "python_runtime_repair_blocked": "التثبيت التلقائي غير متاح لهذا المفسّر. اختر بيئة أخرى."
+    "python_runtime_repair_blocked": "التثبيت التلقائي غير متاح لهذا المفسّر. اختر بيئة أخرى.",
+    "memory_bench_title": "Memory & VRAM Benchtest",
+    "memory_bench_run_label": "Measure per-model footprint",
+    "memory_bench_note": "Runs one engine at a time in an isolated subprocess with a free-RAM safety floor so you can verify RAM and VRAM usage on your machine.",
+    "memory_bench_engine_select": "Benchtest engine",
+    "memory_bench_all": "All engines",
+    "memory_bench_running": "Running…",
+    "memory_bench_start": "Run Benchtest",
+    "memory_bench_free_ram": "Free RAM",
+    "memory_bench_gpu_yes": "CUDA GPU detected",
+    "memory_bench_gpu_no": "No CUDA GPU (CPU RAM only)",
+    "memory_bench_testing": "Testing"
   },
   "gallery": {
     "empty_favorites": "لا توجد أصوات مفضلة بعد",
