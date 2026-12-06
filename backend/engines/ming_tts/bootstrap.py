@@ -85,7 +85,7 @@ def ming_weights_installed() -> bool:
         from huggingface_hub import try_to_load_from_cache
         from services.hf_revisions import revision_for
 
-        default_repo = "inclusionAI/Ming-3.0-tts-0.5b"
+        default_repo = "dkXKwPKhQc50W/Ming-3.0-tts-0.5b"
         repo = model or default_repo
         # Same rule as the sidecar: the default id always uses the pinned revision.
         rev = revision_for(repo) if repo == default_repo else os.environ.get(

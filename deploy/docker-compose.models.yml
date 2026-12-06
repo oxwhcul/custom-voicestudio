@@ -1,0 +1,25 @@
+services:
+  custom-voicestudio:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.models
+    image: custom-voicestudio:models
+    container_name: custom-voicestudio
+    user: "1000:1000"
+    ports:
+      - "127.0.0.1:3900:3900"
+    environment:
+      - OMNIVOICE_API_KEY=${OMNIVOICE_API_KEY:?Set OMNIVOICE_API_KEY in .env}
+      - OMNIVOICE_DEVICE=cuda
+      # Uncomment after pre-populating ./omnivoice_data/huggingface for strict offline mode:
+      # - HF_HUB_OFFLINE=1
+    volumes:
+      - ./omnivoice_data:/app/omnivoice_data
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    restart: unless-stopped

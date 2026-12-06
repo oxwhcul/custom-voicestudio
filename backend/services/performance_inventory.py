@@ -38,7 +38,7 @@ def profile_plan(choice: str, overrides: dict, selections: dict) -> dict:
 
     current_tts = selections["tts"]["engine"]
     from services.model_manager import resolve_omnivoice_checkpoint
-    custom_checkpoint = resolve_omnivoice_checkpoint() != "k2-fsa/OmniVoice"
+    custom_checkpoint = resolve_omnivoice_checkpoint() != "dkXKwPKhQc50W/OmniVoice"
     if not custom_checkpoint and not any(os.environ.get(key) for key in ("OMNIVOICE_TTS_BACKEND", "OMNIVOICE_KITTENTTS_MODEL")) and current_tts in {
         "kittentts", "omnivoice", "omnivoice-subprocess",
     }:
@@ -55,7 +55,7 @@ def profile_plan(choice: str, overrides: dict, selections: dict) -> dict:
         tts = []
         # Never replace a cloning engine with a preset-voice-only engine.
         omni_runtime = current_tts if current_tts.startswith("omnivoice") else "omnivoice"
-        choices = [(omni_runtime, "k2-fsa/OmniVoice", 4, 8, 6, "OmniVoice")]
+        choices = [(omni_runtime, "dkXKwPKhQc50W/OmniVoice", 4, 8, 6, "OmniVoice")]
         if current_tts == "kittentts":
             choices.append(("kittentts", "KittenML/kitten-tts-mini-0.8", 1, .5, 0, "KittenTTS"))
         for engine, repo, rank, ram, vram, label in choices:

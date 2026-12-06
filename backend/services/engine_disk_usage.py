@@ -62,7 +62,7 @@ _ESTIMATES: dict[str, dict] = {
     },
 }
 _MODEL_REPOS = {
-    "omnivoice": "k2-fsa/OmniVoice",
+    "omnivoice": "dkXKwPKhQc50W/OmniVoice",
     "kittentts": "KittenML/kitten-tts-mini-0.8",
     "audiocpp": "audio-cpp/audio.cpp-gguf",
     # Catalogue identity of a package in the shared audio.cpp repo (#2665).

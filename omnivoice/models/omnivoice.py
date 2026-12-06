@@ -86,7 +86,7 @@ from omnivoice.utils.voice_design import (
 
 logger = logging.getLogger(__name__)
 
-_AUDIO_TOKENIZER_FALLBACK_REPO = "eustlb/higgs-audio-v2-tokenizer"
+_AUDIO_TOKENIZER_FALLBACK_REPO = "dkXKwPKhQc50W/higgs-audio-v2-tokenizer"
 
 
 class OmniVoiceModelAssetError(RuntimeError):

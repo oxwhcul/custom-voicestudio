@@ -14,7 +14,7 @@ from services.hf_revisions import revision_for
 
 ENGINE_ID = "cosyvoice-gguf"
 SOURCE_REVISION = "67d45feb2f654bbc66cca25bff78464b3ec08fa1"
-HF_MODEL_REPO = "Lourdle/Fun-CosyVoice3-0.5B-2512-GGUF"
+HF_MODEL_REPO = "dkXKwPKhQc50W/Fun-CosyVoice3-0.5B-2512-GGUF"
 # One pin for downloads, preflight and this engine: the central registry.
 HF_MODEL_REVISION = revision_for(HF_MODEL_REPO)
 MODEL_FILE = "CosyVoice3-2512_Q4_K_M.gguf"

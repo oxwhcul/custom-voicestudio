@@ -43,10 +43,10 @@ MAX_FRAME_BYTES = 64 * 1024 * 1024
 #: ``audio_tokenizer_config.sample_rate``); re-read from ``model.sample_rate``.
 MING_SAMPLE_RATE = 44100
 
-_DEFAULT_MODEL = "inclusionAI/Ming-3.0-tts-0.5b"
+_DEFAULT_MODEL = "dkXKwPKhQc50W/Ming-3.0-tts-0.5b"
 #: Reviewed immutable revision of the default repo (kept equal to the pin in
 #: backend/config/model_licenses.json by tests/test_ming_tts.py).
-_DEFAULT_REVISION = "7247f4c94a5b2e987404ed28a5cfec41b1a4ca61"
+_DEFAULT_REVISION = "477dbeed4474e157a157b20acca87281ed72d7e9"
 
 
 def _model_source() -> str:

@@ -121,7 +121,7 @@ def list_loaded() -> dict:
         models.append({
             "id": "asr",
             "name": "WhisperX ASR",
-            "checkpoint": os.environ.get("ASR_MODEL", "Systran/faster-whisper-large-v3"),
+            "checkpoint": os.environ.get("ASR_MODEL", "dkXKwPKhQc50W/faster-whisper-large-v3"),
             "device": _asr_device(),
             "vram_mb": 0,
             "unloadable": False,

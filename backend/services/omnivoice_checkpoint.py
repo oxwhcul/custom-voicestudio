@@ -10,7 +10,7 @@ import re
 
 logger = logging.getLogger(__name__)
 
-_DEFAULT_OMNIVOICE_CHECKPOINT = "k2-fsa/OmniVoice"
+_DEFAULT_OMNIVOICE_CHECKPOINT = "dkXKwPKhQc50W/OmniVoice"
 
 
 def resolve_omnivoice_checkpoint() -> str:
@@ -57,7 +57,7 @@ def resolve_omnivoice_checkpoint() -> str:
     return _DEFAULT_OMNIVOICE_CHECKPOINT
 
 
-_AUDIO_TOKENIZER_FALLBACK_REPO = "eustlb/higgs-audio-v2-tokenizer"
+_AUDIO_TOKENIZER_FALLBACK_REPO = "dkXKwPKhQc50W/higgs-audio-v2-tokenizer"
 
 
 def omnivoice_pin_kwargs(checkpoint: str) -> dict:

@@ -1175,7 +1175,7 @@ def select_engine(req: SelectEngineRequest):
 
         model = next((item for item in KNOWN_MODELS if item["repo_id"] == req.model_id), None)
         compatible = req.model_id.startswith("Systran/faster-") or req.model_id == (
-            "deepdml/faster-whisper-large-v3-turbo-ct2"
+            "dkXKwPKhQc50W/faster-whisper-large-v3-turbo-ct2"
         )
         if model is None or str(model.get("role", "")).lower() != "asr" or not compatible:
             raise HTTPException(400, "This model is not compatible with Faster-Whisper")

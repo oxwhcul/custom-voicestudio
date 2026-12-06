@@ -174,8 +174,8 @@ def _checkpoint_precision(path, device):
     return _layer_weight_dtype(get_dtype(dtype))
 
 
-_DEFAULT_CHECKPOINT = "openbmb/VoxCPM2"
-_DEFAULT_CHECKPOINT_REVISION = "7936080b41163874f38610f46f438e2c0757f9fd"
+_DEFAULT_CHECKPOINT = "dkXKwPKhQc50W/VoxCPM2"
+_DEFAULT_CHECKPOINT_REVISION = "4d21b8a041451e0a95f1ae05b0382f287c069533"
 
 
 def _checkpoint_path(checkpoint: str) -> str:

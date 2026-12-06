@@ -1,0 +1,173 @@
+# Option A ("Runtimes baked, weights on volume") Dockerfile for Custom Voice Studio:
+# Includes:
+#   - Core app + OmniVoice + faster-whisper (with cuDNN 8 compat)
+#   - Compiled native Lourdle/cosyvoice.cpp (CosyVoice 3 GGUF, Vulkan + CPU)
+#   - Pre-installed CUDA sidecar venvs: voxcpm2, indextts2, ming-tts, confucius4-tts
+#
+# Build:
+#   docker build -f deploy/Dockerfile.models -t custom-voicestudio:models .
+
+ARG BASE_IMAGE=pytorch/pytorch:2.10.0-cuda12.8-cudnn9-runtime
+
+# ==========================================
+# Stage 1: Compile React Frontend
+# ==========================================
+FROM oven/bun:1.4.2-alpine AS frontend-builder
+WORKDIR /app
+
+COPY package.json bun.lock ./
+COPY electron/package.json ./electron/
+COPY patches/ ./patches/
+COPY config/ ./config/
+RUN bun install --frozen-lockfile
+
+COPY CHANGELOG.md ./
+COPY frontend/ ./frontend/
+COPY electron/ ./electron/
+RUN bun run --cwd electron build:web
+
+# ==========================================
+# Stage 2: Build Lourdle/cosyvoice.cpp (Vulkan + ONNX Runtime)
+# ==========================================
+FROM ubuntu:24.04 AS cosyvoice-cpp-builder
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    ca-certificates \
+    cmake \
+    git \
+    glslc \
+    libvulkan-dev \
+    zlib1g-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+RUN git clone --recursive https://github.com/Lourdle/cosyvoice.cpp.git \
+    && cd cosyvoice.cpp \
+    && git checkout 67d45feb2f654bbc66cca25bff78464b3ec08fa1 \
+    && git submodule update --init --recursive \
+    && cmake -S . -B build -DGGML_VULKAN=ON -DCOSYVOICE_NO_ICU=ON -DCOSYVOICE_SERVER_NO_WEBUI=ON \
+    && cmake --build build --config Release --parallel \
+    && mkdir -p /out/bin /out/ort_lib \
+    && cp build/bin/cosyvoice-server build/bin/cosyvoice-cli /out/bin/ \
+    && find build -name "libonnxruntime*.so*" -exec cp -P {} /out/ort_lib/ \;
+
+# ==========================================
+# Stage 3: Runtime Image (CUDA + Sidecar Venvs + cosyvoice.cpp)
+# ==========================================
+FROM ${BASE_IMAGE} AS runtime
+WORKDIR /app
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    HF_HOME=/app/omnivoice_data/huggingface \
+    PYTHONPATH=/app/backend \
+    OMNIVOICE_SERVER_MODE=1 \
+    OMNIVOICE_BIND_HOST=0.0.0.0 \
+    PIP_BREAK_SYSTEM_PACKAGES=1 \
+    UV_BREAK_SYSTEM_PACKAGES=1 \
+    UV_CACHE_DIR=/root/.cache/uv \
+    UV_LINK_MODE=copy \
+    NVIDIA_VISIBLE_DEVICES=all \
+    NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    curl \
+    ffmpeg \
+    git \
+    libsndfile1 \
+    libvulkan1 \
+    mesa-vulkan-drivers \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN python3 -m pip install --no-cache-dir uv
+
+COPY pyproject.toml uv.lock README.md ./
+COPY vendor/wheels/ ./vendor/wheels/
+COPY deploy/torch-constraints.txt ./deploy/torch-constraints.txt
+COPY deploy/uv-overrides.txt ./deploy/uv-overrides.txt
+COPY deploy/security-constraints.txt deploy/security_floors.py ./deploy/
+
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
+    uv pip install --python "$(command -v python3)" \
+    --constraint deploy/torch-constraints.txt \
+    --constraint deploy/security-constraints.txt \
+    --override deploy/uv-overrides.txt .
+
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
+    floors="$(python3 deploy/security_floors.py requirements)" \
+    && if [ -n "$floors" ]; then \
+        uv pip install --python "$(command -v python3)" \
+            --constraint deploy/torch-constraints.txt \
+            --constraint deploy/security-constraints.txt \
+            --override deploy/uv-overrides.txt $floors; \
+    fi \
+    && python3 deploy/security_floors.py check
+
+ARG GPU_FLAVOR=cuda
+RUN python3 -c "import os, torch, torchaudio, torchvision; \
+    flavor = os.environ['GPU_FLAVOR']; \
+    accel = torch.version.hip if flavor == 'rocm' else torch.version.cuda; \
+    assert accel, f'base image {flavor} torch was clobbered (now {torch.__version__})'; \
+    import torchvision.ops; torchvision.ops.nms"
+
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
+    if [ "$GPU_FLAVOR" = "cuda" ] && [ "$(uname -m)" != "aarch64" ]; then \
+        target="$(python3 -c "import sys; print(f'{sys.prefix}/lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages/cudnn8_compat')")" \
+        && uv pip install --python "$(command -v python3)" --no-deps \
+            --target "$target" nvidia-cudnn-cu12==8.9.7.29; \
+    fi
+
+# Copy application source + frontend
+COPY backend/ ./backend/
+COPY omnivoice/ ./omnivoice/
+COPY config/ ./config/
+COPY alembic.ini ./
+COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
+
+# Install native cosyvoice.cpp + ONNX Runtime outside /app/omnivoice_data volume
+COPY --from=cosyvoice-cpp-builder /out/bin/ /opt/cosyvoice-gguf/
+COPY --from=cosyvoice-cpp-builder /out/ort_lib/ /opt/onnxruntime/lib/
+ENV OMNIVOICE_COSYVOICE_GGUF_DIR=/opt/cosyvoice-gguf \
+    LD_LIBRARY_PATH=/opt/onnxruntime/lib:${LD_LIBRARY_PATH}
+
+# Pre-install CUDA sidecar venvs outside /app/omnivoice_data so host volume mounts do not shadow them
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
+    OMNIVOICE_DATA_DIR=/opt/voicestudio_engines \
+    python3 - <<'PY'
+import services.sidecar_install as si
+
+# Force CUDA wheel selection during GPU-less docker build
+si._host_family = lambda: "cuda"
+
+for engine_id in ("voxcpm2", "indextts2", "ming-tts", "confucius4-tts"):
+    spec = si.get_spec(engine_id)
+    assert spec is not None, f"Missing spec for {engine_id}"
+    job = si._new_job(engine_id)
+    si._run_install(spec, job)
+    if job["state"] != "done":
+        raise RuntimeError(f"Sidecar install failed for {engine_id}: {job}")
+    print(f"Pre-installed sidecar {engine_id} at {si.managed_checkout(spec)}")
+PY
+
+ENV OMNIVOICE_VOXCPM2_DIR=/opt/voicestudio_engines/engines/voxcpm2/voxcpm2 \
+    OMNIVOICE_INDEXTTS_DIR=/opt/voicestudio_engines/engines/indextts2/index-tts-2.5 \
+    OMNIVOICE_MING_TTS_DIR=/opt/voicestudio_engines/engines/ming-tts/Ming-3.0-tts \
+    OMNIVOICE_CONFUCIUS4_TTS_DIR=/opt/voicestudio_engines/engines/confucius4-tts/Confucius4-TTS
+
+EXPOSE 3900
+HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=5 \
+  CMD ["python3", "backend/docker_entrypoint.py", "--health-check"]
+
+VOLUME ["/app/omnivoice_data"]
+
+ARG BUILD_COMMIT=unknown
+ENV OMNIVOICE_BUILD_COMMIT=${BUILD_COMMIT}
+
+RUN groupadd -g 1000 appuser && useradd -m -u 1000 -g 1000 appuser \
+    && mkdir -p /app/omnivoice_data /opt/voicestudio_engines /opt/cosyvoice-gguf /opt/onnxruntime \
+    && chown -R 1000:1000 /app /opt/voicestudio_engines /opt/cosyvoice-gguf /opt/onnxruntime
+
+USER 1000:1000
+CMD ["python3", "backend/docker_entrypoint.py"]
