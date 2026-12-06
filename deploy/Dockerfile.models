@@ -37,6 +37,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     cmake \
     curl \
     git \
+    python3 \
     glslc \
     libvulkan-dev \
     zlib1g-dev \
@@ -47,9 +48,11 @@ RUN git clone --recursive https://github.com/Lourdle/cosyvoice.cpp.git \
     && cd cosyvoice.cpp \
     && git checkout 67d45feb2f654bbc66cca25bff78464b3ec08fa1 \
     && git submodule update --init --recursive \
-    && curl -fsSL -o /tmp/ort.tgz https://github.com/microsoft/onnxruntime/releases/download/v1.24.4/onnxruntime-linux-x64-1.24.4.tgz \
-    && tar -xzf /tmp/ort.tgz -C /tmp \
-    && cmake -S . -B build -DGGML_VULKAN=ON -DCOSYVOICE_NO_ICU=ON -DCOSYVOICE_SERVER_NO_WEBUI=ON -DORT_PREBUILT_DIR=/tmp/onnxruntime-linux-x64-1.24.4 \
+    && ORT_URL="$(curl -fsSL 'https://api.github.com/repos/microsoft/onnxruntime/releases?per_page=10' | python3 -c 'import json,re,sys; rels=json.load(sys.stdin); urls=[a["browser_download_url"] for r in rels for a in r.get("assets",[]) if re.fullmatch(r"onnxruntime-linux-x64-[0-9.]+\.tgz", a.get("name",""))]; print(urls[0])')" \
+    && curl -fsSL -o /tmp/ort.tgz "$ORT_URL" \
+    && mkdir -p /tmp/ort_prebuilt \
+    && tar -xzf /tmp/ort.tgz -C /tmp/ort_prebuilt --strip-components=1 \
+    && cmake -S . -B build -DGGML_VULKAN=ON -DCOSYVOICE_NO_ICU=ON -DCOSYVOICE_SERVER_NO_WEBUI=ON -DORT_PREBUILT_DIR=/tmp/ort_prebuilt \
     && cmake --build build --config Release --parallel \
     && mkdir -p /out/bin /out/ort_lib \
     && cp build/bin/cosyvoice-server build/bin/cosyvoice-cli /out/bin/ \
