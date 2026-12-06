@@ -32,7 +32,7 @@ jobs:
         with:
           name: custom-voicestudio-win-x64
           path: |
-            electron/dist/*.exe
-            electron/dist/*.blockmap
-            electron/dist/latest*.yml
+            electron/release/*.exe
+            electron/release/*.blockmap
+            electron/release/latest*.yml
           if-no-files-found: error
