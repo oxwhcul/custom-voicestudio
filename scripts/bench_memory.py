@@ -52,6 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeout", type=float, default=600.0, help="Per-engine timeout in seconds")
     parser.add_argument("--json", action="store_true", help="Print JSON output")
     parser.add_argument("--markdown", action="store_true", help="Print Markdown table")
+    parser.add_argument("--accept-licences", action="store_true", help="Accept required model licences before running")
     args = parser.parse_args(argv)
 
     engines = [e.strip() for e in args.engines.split(",") if e.strip()]
@@ -61,7 +62,7 @@ def main(argv: list[str] | None = None) -> int:
         file=sys.stderr,
     )
 
-    results = [benchmark_engine(e, floor_gb=args.floor_gb, timeout_s=args.timeout) for e in engines]
+    results = [benchmark_engine(e, floor_gb=args.floor_gb, timeout_s=args.timeout, accept_licences=args.accept_licences) for e in engines]
 
     if args.json:
         print(json.dumps({"gpu_available": gpu_avail, "results": results}, indent=2))

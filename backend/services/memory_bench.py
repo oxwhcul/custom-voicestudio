@@ -133,43 +133,70 @@ def _write_silent_wav(path: Path, seconds: float = 1.0, sample_rate: int = 16000
         wf.writeframes(b"\x00\x00" * frames)
 
 
-def _run_worker(engine_id: str) -> dict[str, Any]:
+def _accept_missing_licences(exc: Exception) -> bool:
+    from services import model_acceptance
+
+    models = getattr(exc, 'models', None) or []
+    if not models:
+        return False
+    for m in models:
+        repo_id = m.get('repo_id')
+        fp = m.get('fingerprint')
+        if repo_id and fp:
+            model_acceptance.accept(repo_id, fp)
+    return True
+
+
+def _execute_engine(engine_id: str) -> dict[str, Any] | None:
+    if engine_id == "faster-whisper":
+        from services import asr_backend
+
+        backend = asr_backend.FasterWhisperBackend()
+        ok, reason = backend.is_available()
+        if not ok:
+            return {"status": "skipped", "reason": reason}
+        with tempfile.TemporaryDirectory(prefix="vs-bench-asr-") as tmp:
+            wav_path = Path(tmp) / "silence.wav"
+            _write_silent_wav(wav_path)
+            backend.transcribe(str(wav_path))
+    else:
+        from services import tts_backend
+
+        backend_cls = tts_backend.get_backend_class(engine_id)
+        backend = backend_cls()
+        ok, reason = backend.is_available()
+        if not ok:
+            return {"status": "skipped", "reason": reason}
+        if getattr(backend, "gpu_compat", None) == ("cuda",) and gpu_vram_used_mb() is None:
+            return {"status": "skipped", "reason": "Requires NVIDIA CUDA GPU"}
+        with tempfile.TemporaryDirectory(prefix="vs-bench-tts-") as tmp:
+            if not getattr(backend, "supports_voice_design", True):
+                ref_wav = Path(tmp) / "ref.wav"
+                _write_silent_wav(ref_wav, seconds=1.5)
+                backend.generate(
+                    text="Hello, world.",
+                    language="en",
+                    ref_audio=str(ref_wav),
+                    ref_text="Hello.",
+                )
+            else:
+                backend.generate(text="Hello, world.", language="en")
+    return None
+
+
+def _run_worker(engine_id: str, *, accept_licences: bool = False) -> dict[str, Any]:
     """Executed inside the isolated child process to load + run one engine."""
     t0 = time.perf_counter()
     try:
-        if engine_id == "faster-whisper":
-            from services import asr_backend
-
-            backend = asr_backend.FasterWhisperBackend()
-            ok, reason = backend.is_available()
-            if not ok:
-                return {"status": "skipped", "reason": reason}
-            with tempfile.TemporaryDirectory(prefix="vs-bench-asr-") as tmp:
-                wav_path = Path(tmp) / "silence.wav"
-                _write_silent_wav(wav_path)
-                backend.transcribe(str(wav_path))
-        else:
-            from services import tts_backend
-
-            backend_cls = tts_backend.get_backend_class(engine_id)
-            backend = backend_cls()
-            ok, reason = backend.is_available()
-            if not ok:
-                return {"status": "skipped", "reason": reason}
-            if getattr(backend, "gpu_compat", None) == ("cuda",) and gpu_vram_used_mb() is None:
-                return {"status": "skipped", "reason": "Requires NVIDIA CUDA GPU"}
-            with tempfile.TemporaryDirectory(prefix="vs-bench-tts-") as tmp:
-                if not getattr(backend, "supports_voice_design", True):
-                    ref_wav = Path(tmp) / "ref.wav"
-                    _write_silent_wav(ref_wav, seconds=1.5)
-                    backend.generate(
-                        text="Hello, world.",
-                        language="en",
-                        ref_audio=str(ref_wav),
-                        ref_text="Hello.",
-                    )
-                else:
-                    backend.generate(text="Hello, world.", language="en")
+        try:
+            early = _execute_engine(engine_id)
+        except Exception as exc:
+            if accept_licences and type(exc).__name__ == "ModelLicenceNotAccepted" and _accept_missing_licences(exc):
+                early = _execute_engine(engine_id)
+            else:
+                raise
+        if early is not None:
+            return early
 
         try:
             from services import model_manager as mm
@@ -192,6 +219,7 @@ def benchmark_engine(
     *,
     floor_gb: float = 1.5,
     timeout_s: float = 600.0,
+    accept_licences: bool = False,
 ) -> dict[str, Any]:
     """Benchmark one engine in an isolated subprocess with RAM safety guard."""
     avail_mb = free_ram_mb()
@@ -219,8 +247,11 @@ def benchmark_engine(
     env.setdefault("OMNIVOICE_DISABLE_FILE_LOG", "1")
 
     t0 = time.perf_counter()
+    cmd = [sys.executable, "-m", "services.memory_bench", "--worker", engine_id]
+    if accept_licences:
+        cmd.append("--accept-licences")
     proc = subprocess.Popen(
-        [sys.executable, "-m", "services.memory_bench", "--worker", engine_id],
+        cmd,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -384,8 +415,9 @@ def get_bench_state_unlocked() -> dict[str, Any]:
 def _main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Memory bench worker")
     parser.add_argument("--worker", required=True, help="Engine ID to run in worker mode")
+    parser.add_argument("--accept-licences", action="store_true", help="Accept model licences in worker")
     args = parser.parse_args(argv)
-    payload = _run_worker(args.worker)
+    payload = _run_worker(args.worker, accept_licences=args.accept_licences)
     print(json.dumps(payload), flush=True)
     return 0 if payload.get("status") in ("ok", "skipped") else 1
 

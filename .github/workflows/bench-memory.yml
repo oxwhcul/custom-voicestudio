@@ -41,4 +41,5 @@ jobs:
           uv run python scripts/bench_memory.py \
             --engines "${{ inputs.engines }}" \
             --floor-gb "${{ inputs.floor_gb }}" \
+            --accept-licences \
             --markdown
