@@ -11,6 +11,10 @@ on:
         description: "Minimum free RAM (GiB) safety floor before each engine"
         type: string
         default: "1.5"
+      install_sidecars:
+        description: "Install sidecar venvs / build cosyvoice.cpp sequentially and clean disk between engines"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -18,13 +22,14 @@ permissions:
 jobs:
   bench:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
       - name: Free runner disk space
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/.ghcup || true
+          df -h /
           free -m
 
       - name: Install uv and Python dependencies
@@ -32,14 +37,104 @@ jobs:
           python3 -m pip install --break-system-packages --no-cache-dir -q uv
           uv sync --no-dev
 
-      - name: Run per-model memory benchtest (CPU runner — measures RAM/RSS)
+      - name: Run sequential per-model memory benchtest (with disk cleanup)
         env:
           HF_HOME: /tmp/hf_bench_cache
           OMNIVOICE_DATA_DIR: /tmp/vs_bench_data
           OMNIVOICE_BENCH_FLOOR_GB: ${{ inputs.floor_gb }}
+          ENGINES_CSV: ${{ inputs.engines }}
+          INSTALL_SIDECARS: ${{ inputs.install_sidecars }}
         run: |
-          uv run python scripts/bench_memory.py \
-            --engines "${{ inputs.engines }}" \
-            --floor-gb "${{ inputs.floor_gb }}" \
-            --accept-licences \
-            --markdown
+          mkdir -p "$HF_HOME" "$OMNIVOICE_DATA_DIR"
+          ALL_RESULTS="/tmp/bench_all_results.json"
+          echo "[]" > "$ALL_RESULTS"
+
+          build_cosyvoice_cpp() {
+            if [ -x /tmp/cosyvoice_cpp/bin/cosyvoice-server ]; then
+              return 0
+            fi
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends build-essential cmake git zlib1g-dev ca-certificates
+            rm -rf /tmp/cosyvoice_cpp_src /tmp/cosyvoice_cpp
+            git clone --recursive https://github.com/Lourdle/cosyvoice.cpp.git /tmp/cosyvoice_cpp_src
+            (
+              cd /tmp/cosyvoice_cpp_src
+              git checkout 67d45feb2f654bbc66cca25bff78464b3ec08fa1
+              git submodule update --init --recursive
+              cmake -S . -B build -DGGML_VULKAN=OFF -DCOSYVOICE_NO_ICU=ON -DCOSYVOICE_SERVER_NO_WEBUI=ON
+              cmake --build build --config Release --parallel
+              mkdir -p /tmp/cosyvoice_cpp/bin /tmp/cosyvoice_cpp/lib
+              cp build/bin/cosyvoice-server build/bin/cosyvoice-cli /tmp/cosyvoice_cpp/bin/
+              find build -name "libonnxruntime*.so*" -exec cp -P {} /tmp/cosyvoice_cpp/lib/ \;
+            )
+            rm -rf /tmp/cosyvoice_cpp_src
+          }
+
+          IFS=',' read -ra ENGINE_LIST <<< "$ENGINES_CSV"
+          for raw_eid in "${ENGINE_LIST[@]}"; do
+            eid="$(echo "$raw_eid" | xargs)"
+            [ -z "$eid" ] && continue
+            echo "=== Benchmarking $eid ==="
+
+            if [ "$INSTALL_SIDECARS" = "true" ]; then
+              case "$eid" in
+                cosyvoice-gguf)
+                  build_cosyvoice_cpp
+                  export OMNIVOICE_COSYVOICE_GGUF_DIR=/tmp/cosyvoice_cpp/bin
+                  export LD_LIBRARY_PATH="/tmp/cosyvoice_cpp/lib:${LD_LIBRARY_PATH:-}"
+                  ;;
+                voxcpm2|indextts2|ming-tts|confucius4-tts)
+                  uv run python - "$eid" <<'PY'
+          import sys
+          sys.path.insert(0, "backend")
+          import services.sidecar_install as si
+
+          eid = sys.argv[1]
+          spec = si.get_spec(eid)
+          if spec is None:
+              print(f"No sidecar spec for {eid}")
+              raise SystemExit(0)
+          ok, why = si.host_support(spec)
+          if not ok:
+              print(f"Skipping sidecar install for {eid}: {why}")
+              raise SystemExit(0)
+          job = si._new_job(eid)
+          si._run_install(spec, job)
+          print(f"Sidecar install {eid}: state={job['state']} error={job.get('error')}")
+          PY
+                  ;;
+              esac
+            fi
+
+            uv run python scripts/bench_memory.py \
+              --engines "$eid" \
+              --floor-gb "$OMNIVOICE_BENCH_FLOOR_GB" \
+              --accept-licences \
+              --json > /tmp/bench_one.json || true
+
+            python3 - <<'PY'
+          import json
+          all_r = json.load(open("/tmp/bench_all_results.json"))
+          one = json.load(open("/tmp/bench_one.json")).get("results", [])
+          all_r.extend(one)
+          json.dump(all_r, open("/tmp/bench_all_results.json", "w"), indent=2)
+          PY
+
+            if [ "$INSTALL_SIDECARS" = "true" ]; then
+              rm -rf "$OMNIVOICE_DATA_DIR/engines" "$HF_HOME/hub" /tmp/cosyvoice_cpp ~/.cache/uv || true
+              mkdir -p "$HF_HOME" "$OMNIVOICE_DATA_DIR"
+            fi
+          done
+
+          uv run python - <<'PY'
+          import json, os, sys
+          sys.path.insert(0, "scripts")
+          import bench_memory
+          results = json.load(open("/tmp/bench_all_results.json"))
+          md = bench_memory.format_markdown(results, gpu_available=False)
+          print(md)
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary:
+              with open(summary, "a", encoding="utf-8") as fh:
+                  fh.write(md + "\n")
+          PY
