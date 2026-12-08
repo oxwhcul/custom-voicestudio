@@ -4,13 +4,30 @@ on:
     branches: [main, dev]
   pull_request:
     branches: [main, dev]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  pr-gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.2"
+      - name: Install JS dependencies and run fast TS/locale checks
+        run: |
+          bun install --frozen-lockfile
+          bun run --cwd electron typecheck
+          bun run --cwd electron locale:check
+      - name: Python syntax check
+        run: python3 -m compileall -q backend/ cli/
   verify:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -18,12 +35,9 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.4.2"
-      - name: Install JS dependencies and run Electron/TS checks
+      - name: Install JS dependencies and run Electron tests and builds
         run: |
           bun install --frozen-lockfile
-          bun run --cwd electron typecheck
           bun run --cwd electron test
           bun run --cwd electron build
           bun run --cwd electron build:web
-      - name: Python syntax check
-        run: python3 -m compileall -q backend/ cli/
