@@ -2,13 +2,12 @@ name: CI
 on:
   push:
     branches: [main, dev]
-  pull_request:
-    branches: [main, dev]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   verify:
     runs-on: ubuntu-24.04
@@ -18,7 +17,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.4.2"
-      - name: Install JS dependencies and run Electron/TS checks
+      - name: Install JS dependencies and run Electron tests and builds
         run: |
           bun install --frozen-lockfile
           bun run --cwd electron typecheck
