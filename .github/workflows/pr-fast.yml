@@ -1,0 +1,16 @@
+name: Public CI Fast PR Gate
+
+on:
+  pull_request:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+jobs:
+  fast-gate:
+    uses: oxwhcul/.github/.github/workflows/pr-fast.yml@main
+    with:
+      bun_version: "1.4.2"
+      setup_cmd: "bun install --frozen-lockfile"
+      check_cmd: "bun run --cwd electron typecheck && bun run --cwd electron locale:check && python3 -m compileall -q backend/ cli/"
